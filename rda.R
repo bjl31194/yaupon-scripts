@@ -12,6 +12,7 @@ install.packages("rnaturalearthhires")
 install.packages("RColorBrewer")
 install.packages("maps")
 install.packages("mapplots")
+install.packages("Polychrome")
 BiocManager::install("qvalue")
 install.packages("geometry")
 install_github("landscape-genomics/rdadapt")
@@ -37,6 +38,7 @@ library(devtools)
 library(rnaturalearthhires)
 library(maps)
 library(mapplots)
+library(Polychrome)
 
 Americas <- ne_countries(scale = 50, continent = c("North America","South America"))
 medium_scale_map <- ggplot() +
@@ -297,46 +299,62 @@ grid.arrange(map5, structure_barplot, nrow = 2, heights = c(4,1))
 #########################
 ### RDA ###
 #########################
+# import genetic data - population allele freqs
+Ivom_wild_gt <- Ivom_wild_gt %>%
+  group_by(site)
+pop_freqs <- loci_alt_freq(Ivom_wild_gt)
 
-# import genetic data
+gen <- pivot_wider(pop_freqs, names_from = loci, values_from = value)
+colnames(gen)[1] <- "pop"
+gen <- column_to_rownames(gen, var = "pop")
+gen <- as(gen, "matrix")
+
+# import genetic data - individual genotypes
 setwd("~/Library/CloudStorage/OneDrive-UniversityofGeorgia/yaupon/vcf/plates1-5")
 
 gen <- as(gen, "matrix")
 sum(is.na(gen))
 dim(gen)
 
-gen[gen == 0] <- NA
+gen_atl <- as(gen_atl, "matrix")
+sum(is.na(gen_atl))
 
-# add pop cluster data
-pops <- read.table("K4_str_clusters_Ivom.txt", header = TRUE)
-
-clusters <- pops[,5:8]
-
-pops[4] <- colnames(clusters)[apply(clusters,1,which.max)]
-colnames(pops)[4] <- "clust"
-
-gen.imp <- as.data.frame(gen)
-
-sum(is.na(gen))
-
-sum(is.na(gen.imp))
-# remove markers with >20% missing data
-na_pop <- apply(gen.imp[,-1], 2, function(x) sum(is.na(x)))
-gen.imp <- gen.imp[,(which(na_pop<73)+1)]
-print(paste0(length(gen.imp)-1," variants left after filtering"))
-
-# impute missing genotypes based on median of subpopulation cluster
-gen.imp <- add_column(gen.imp, pops[, 4], .before = 1)
-colnames(gen.imp)[1] <- "pop"
-gen_imp_by_group <- gen.imp %>% 
-  dplyr::group_by(pop) %>%
-  dplyr::mutate(across(dplyr::where(is.numeric), ~ coalesce(., median(., na.rm=TRUE)))) %>%
-  ungroup()
-
-gen_imp_by_group$pop <- NULL
+gen_gulf <- as(gen_gulf, "matrix")
+sum(is.na(gen_gulf))
+### These steps are unnecessary if importing imputed filtered dataset from tidypopgen ###
+# gen[gen == 0] <- NA
+# # add pop cluster data
+# pops <- read.table("K4_str_clusters_Ivom.txt", header = TRUE)
+# 
+# clusters <- pops[,5:8]
+# 
+# pops[4] <- colnames(clusters)[apply(clusters,1,which.max)]
+# colnames(pops)[4] <- "clust"
+# 
+# gen.imp <- as.data.frame(gen)
+# 
+# sum(is.na(gen))
+# 
+# sum(is.na(gen.imp))
+# # remove markers with >20% missing data
+# na_pop <- apply(gen.imp[,-1], 2, function(x) sum(is.na(x)))
+# gen.imp <- gen.imp[,(which(na_pop<73)+1)]
+# print(paste0(length(gen.imp)-1," variants left after filtering"))
+# 
+# # impute missing genotypes based on median of subpopulation cluster
+# gen.imp <- add_column(gen.imp, pops[, 4], .before = 1)
+# colnames(gen.imp)[1] <- "pop"
+# gen_imp_by_group <- gen.imp %>% 
+#   dplyr::group_by(pop) %>%
+#   dplyr::mutate(across(dplyr::where(is.numeric), ~ coalesce(., median(., na.rm=TRUE)))) %>%
+#   ungroup()
+# 
+# gen_imp_by_group$pop <- NULL
 
 # import climate data
-bioclim <- worldclim_global(path="/Users/ben/Library/CloudStorage/OneDrive-UniversityofGeorgia/yaupon/worldclim", var="bio", res=2.5, version="2.1")
+bioclim_files <- list.files(path = "/Users/ben/Library/CloudStorage/OneDrive-UniversityofGeorgia/yaupon/worldclim/climate/wc2.1_2.5m", pattern = 'tif',full.names = TRUE)
+# bioclim <- worldclim_global(path="/Users/ben/Library/CloudStorage/OneDrive-UniversityofGeorgia/yaupon/worldclim/climate/wc2.1_2.5m", var="bio", res=2.5, version="2.1", download = FALSE)
+bioclim <- rast(bioclim_files)
 salinity <- rast("~/Library/CloudStorage/OneDrive-UniversityofGeorgia/yaupon/worldclim/HWSD2_RASTER/HWSD2.bil")
 CMD <- rast("~/Library/CloudStorage/OneDrive-UniversityofGeorgia/yaupon/worldclim/cmd_1961-1990.tif")
 sal <- terra::plot(salinity)
@@ -350,17 +368,36 @@ coast <- ne_coastline(scale=50, returnclass = "sf")
 
 # read in sample data and clean rows with missing data
 data <- read.csv("~/Library/CloudStorage/OneDrive-UniversityofGeorgia/yaupon/vcf/plates1-5/Ivom1-5_wild_meta.csv", header=TRUE)
+site_coords <- read.csv("coordinates_Ivom384.csv", header=TRUE)
+site_coords <- site_coords %>%
+  filter(id %in% Ivom_wild_gt$site) %>%
+  arrange(id)
+# can also subset out data from source gen_tbl
+data <- Ivom_wild_gt %>% 
+  dplyr::select(c(-2))
 
+data_atl <- Ivom_wild_gt %>% 
+  dplyr::select(c(-2)) %>%
+  filter(gen_clust_K2 == "1")
+
+data_gulf <- Ivom_wild_gt %>% 
+  dplyr::select(c(-2)) %>%
+  filter(gen_clust_K2 == "2")
 
 # subset out coordinates
 coords <- data[, c(2,3)]   # coordinates
-
+coords_atl <- data_atl[, c(2,3)] 
+coords_gulf <- data_gulf[, c(2,3)] 
+coords <- site_coords %>%
+  dplyr::select(c("lat","lon"))
+### from here, choose coords_gulf/atl data_gulf/atl to choose which dataset ###
 # convert to S4 object SpatVector with inherited coordinate system
 # for bioclim and salinity
 points <- vect(coords,
                geom=c("lon","lat"),
                crs = "EPSG:4326")
 
+terra::plot(points)
 # get straight line distance to nearest coastline
 dist2coast <- ggOceanMaps::dist2land(coords, shapefile=coast)
 
@@ -369,12 +406,13 @@ values <- terra::extract(bioclim,points)
 values2 <- terra::extract(salinity,points)
 values3 <- terra::extract(CMD, points)
 # add other data back in
-clim <- cbind.data.frame(data,values,values2,values3,dist2coast[3])
+clim <- cbind.data.frame(site_coords,values,values2,values3,dist2coast[3])
 
-env <- clim[, -c(10,30,32)]
+env <- clim[, -c(5,25,27)]
 
 env$id <- as.character(env$id)
 identical(rownames(gen), env[,1]) 
+identical(gen[,1], env[,1])
 # find filtered individuals and remove
 # which(env$id %in% c("FL-MZ-4","FL-MZ-5","AR-CT-21","BG-2"))
 # env <- env %>% slice(-c(7,18,409,411))
@@ -388,6 +426,9 @@ env <- env %>%
 hist(env$logCoast)
 
 # add first three PCs from PCA on genetic data using intergenic regions
+pcs <- read_tsv("Ivom1-5_ig_pca.tsv")
+pcs <- pcs %>%
+  filter(id %in% data_atl$id)
 env <- env %>%
   mutate(labelcheck = pcs$.rownames,
          PC1 = pcs$.fittedPC1,
@@ -397,6 +438,28 @@ env <- env %>%
 identical(env$id, env$labelcheck) 
 env$labelcheck <- NULL
 
+#get pc average loadings for pops
+pcs <- pcs %>%
+  mutate(site = data$site)
+site_pc1 <- pcs %>% 
+  group_by(site) %>%
+  dplyr::summarize(sitePC1 = mean(.fittedPC1))
+site_pc2 <- pcs %>% 
+  group_by(site) %>%
+  dplyr::summarize(sitePC2 = mean(.fittedPC2))
+site_pc3 <- pcs %>% 
+  group_by(site) %>%
+  dplyr::summarize(sitePC3 = mean(.fittedPC3))
+site_pcs <- cbind(site_pc1,site_pc2,site_pc3)
+
+env <- env %>%
+  mutate(labelcheck = site_pcs$site,
+         PC1 = site_pcs$sitePC1,
+         PC2 = site_pcs$sitePC2,
+         PC3 = site_pcs$sitePC3,
+  )
+identical(env$id, env$labelcheck) 
+env$labelcheck <- NULL
 #####
 ## Various Model Building and Exploring Autocorrelation Between Predictors
 #####
@@ -418,28 +481,36 @@ pairs.panels(env[,9:29], scale=TRUE)
 ######
 
 #pred <- subset(env, select=-c(sex,cmt,wc2.1_2.5m_bio_1,wc2.1_2.5m_bio_4,wc2.1_2.5m_bio_7,wc2.1_2.5m_bio_10,wc2.1_2.5m_bio_11,wc2.1_2.5m_bio_15,wc2.1_2.5m_bio_16,wc2.1_2.5m_bio_17,wc2.1_2.5m_bio_18,wc2.1_2.5m_bio_19))
-pred <- subset(env, select=-c(wc2.1_2.5m_bio_1,wc2.1_2.5m_bio_2,wc2.1_2.5m_bio_3,wc2.1_2.5m_bio_4,wc2.1_2.5m_bio_7,wc2.1_2.5m_bio_8,wc2.1_2.5m_bio_9,wc2.1_2.5m_bio_10,wc2.1_2.5m_bio_11,wc2.1_2.5m_bio_12,wc2.1_2.5m_bio_13,wc2.1_2.5m_bio_15,wc2.1_2.5m_bio_16,wc2.1_2.5m_bio_17,wc2.1_2.5m_bio_18,wc2.1_2.5m_bio_19))
+pred <- subset(env, select=-c(wc2.1_2.5m_bio_1,wc2.1_2.5m_bio_2,wc2.1_2.5m_bio_3,wc2.1_2.5m_bio_4,wc2.1_2.5m_bio_7,wc2.1_2.5m_bio_8,wc2.1_2.5m_bio_9,wc2.1_2.5m_bio_10,wc2.1_2.5m_bio_11,wc2.1_2.5m_bio_13,wc2.1_2.5m_bio_15,wc2.1_2.5m_bio_16,wc2.1_2.5m_bio_17,wc2.1_2.5m_bio_18,wc2.1_2.5m_bio_19))
+##v for atlantic data v##
+data_atl <- data %>%
+  filter(gen_cluster_K2 == 1) 
+pred <- pred %>%
+  mutate(ELE = data_atl$ele)
 
 pred <- pred %>%
-  relocate(ele, .after = superpop)
+  relocate(ELE, .after = gen_clust_K2)
+##
 
-pairs.panels(pred[,9:15], scale=TRUE)
+pairs.panels(pred[,4:15], scale=TRUE)
 
 ## set column names
 #colnames(pred) <- c("ID","lat","lon","ele","MDR","IT","MAXWM","MINCM","MTWQ","MTDQ","AP","PWM","PDM")
-colnames(pred) <- c("id","lat","lon","sex","site","state","ecotype","population","ele","MAXWM","MINCM","PDM","SAL","CMD","COAST","PC1","PC2","PC3")
+colnames(pred) <- c("id","lat","lon","sex","site","state","ecotype","population","spp","gen_clust_K2","ELE","AP","PDM","MAXWM","MINCM","SAL","CMD","COAST","LCOAST","PC1","PC2","PC3")
+colnames(pred) <- c("id","lat","lon","ELE","AP","PDM","MAXWM","MINCM","SAL","CMD","COAST","LCOAST","PC1","PC2","PC3")
 
+gen2 <- as(gen[,-1], "matrix")
 #############
 ## the RDA
 #############
 # Exploring variance partitioning - full model
-RDAfull <- rda(formula = gen ~ PC1 + PC2 + PC3 + lat + lon + MAXWM + MINCM + PDM + SAL + COAST + CMD, data = pred, scale = T)
+RDAfull <- rda(formula = gen ~ PC1 + PC2 + PC3 + lat + lon + ELE + AP + PDM + MAXWM + MINCM + SAL + CMD + LCOAST, data = pred, scale = T)
 # only genetic structure
-pRDAstruct <- rda(formula = gen ~ PC1 + PC2 + PC3 + Condition(lat + lon + MAXWM + MINCM + PDM + SAL + COAST + CMD), data = pred, scale = T)
+pRDAstruct <- rda(formula = gen ~ PC1 + PC2 + PC3 + Condition(lat + lon + ELE + AP + PDM + MAXWM + MINCM + SAL + CMD + LCOAST), data = pred, scale = T)
 # only geography
-pRDAgeo <- rda(formula = gen ~ lat + lon + Condition(PC1 + PC2 + PC3 + MAXWM + MINCM + PDM + SAL + COAST + CMD), data = pred, scale = T)
+pRDAgeo <- rda(formula = gen ~ lat + lon + Condition(PC1 + PC2 + PC3 + ELE + AP + PDM + MAXWM + MINCM + SAL + CMD + LCOAST), data = pred, scale = T)
 # climate-only model
-Ivom.rda <- rda(formula = gen ~ ele + MAXWM + MINCM + PDM + SAL + COAST + CMD + Condition(PC1 + PC2 + PC3), data = pred, scale = T)
+Ivom.rda <- rda(formula = gen ~ ELE + AP + PDM + MAXWM + MINCM + SAL + CMD + LCOAST + Condition(lat + lon + PC1 + PC2 + PC3), data = pred, scale = T)
 RsquareAdj(RDAfull)
 RsquareAdj(pRDAstruct)
 RsquareAdj(pRDAgeo)
@@ -452,16 +523,27 @@ v3 <- as_vector(c(RsquaredSummary[[1]][[2]], RsquaredSummary[[2]][[2]],
                   RsquaredSummary[[3]][[2]], RsquaredSummary[[4]][[2]]))
 RsquaredSummary <- cbind(v1,v2,v3)
 colnames(RsquaredSummary) <- c("Model", "R_squared", "R_squared_adj")
-as_tibble(RsquaredSummary)
-write.csv(RsquaredSummary, "RDA_Rsq_values.csv", row.names = FALSE)
+RsquaredSummary <- as_tibble(RsquaredSummary)
+write.csv(RsquaredSummary, "af_RDA_Rsq_values.csv", row.names = FALSE)
 
-summary(eigenvals(Ivom.rda, model = "constrained"))
-signif.full <- anova.cca(Ivom.rda, parallel=getOption("mc.cores")) # default is permutation=999
-signif.full
-signif.axis <- anova.cca(Ivom.rda, by="axis", parallel=getOption("mc.cores"))
-signif.axis
-vif.cca(Ivom.rda)
+eigen_import_clim <- summary(eigenvals(Ivom.rda, model = "constrained"))
+eigen_import_clim <- as_tibble(eigen_import_clim)
+write.csv(eigen_import_clim, "af_RDAeigen_import_clim.csv")
+signif.clim <- anova.cca(Ivom.rda, parallel=getOption("mc.cores")) # default is permutation=999
+signif.struct <- anova.cca(pRDAstruct, parallel=getOption("mc.cores"))
+signif.geo <- anova.cca(pRDAgeo, parallel=getOption("mc.cores"))
+signif.clim
+signif.struct
+signif.geo
+#signif.axis <- anova.cca(Ivom.rda, by="axis", parallel=getOption("mc.cores"))
+#signif.axis
+#vif.cca(Ivom.rda)
+signif_summary <- rbind(signif.clim,signif.struct,signif.geo)
+row.names(signif_summary) <- c("Clim Only","Residual_Clim","Struct Only","Residual_Struct","Geo Only","Residual_Geo")
+write_tsv(signif_summary,"RDA_signif_summary.tsv")
 
+###
+#rdadapt stuff (unnecessary)
 screeplot(Ivom.rda) # determine how many axes to use (K)
 Ivom.rdadapt <- rdadapt(RDA = Ivom.rda, K = 3)
 # P-values threshold after Bonferroni correction
@@ -471,15 +553,25 @@ outliers <- data.frame(Loci = colnames(gen)[which(Ivom.rdadapt$p.values<thres)],
 length(outliers)
 plot(Ivom.rda, scaling=3)
 plot(Ivom.rda, choices = c(1, 3), scaling=3)
+###
 
 levels(pred$population) <- c("atlantic","gulf","florida")
+bg <- c("#ff7f00","#4c417a","#06592A")
+levels(pred$ecotype) <- c("coastal","inland")
+bg <- c("#ff7f00","#1f78b4")
 #levels(env$pop) <- c("AR","NC","VA","FL","GA","SC","AL","MS","TX","LA","BW","MC")
-eco <- env$population
-#eco <- env$pop
-bg <- c("#ff7f00","#1f78b4","#ffff33","#a6cee3","#9CCB86","#F2ACCA","#A6761D","#AF58BA","#009392","#7C1D6F","#B10026","#06592A") # 6 nice colors for our ecotypes
+eco <- pred$state
+levels(pred$site) <- pred$site %>%
+  unique() %>%
+  paste(sep = ",")
+
+bg <- kelly.colors(n = 21)
+levels(pred$state) <- pred$state %>%
+  unique() %>%
+  paste(sep = ",")
+bg <- c("#ff7f00","#1f78b4","#ffff33","#a6cee3","#9CCB86","#F2ACCA","#A6761D","#AF58BA","#009392","#B10026") # 6 nice colors for our ecotypes
 #levels(env$gen_clust) <- c("c1","c2","c3","c4")
 #gen_clusts <- env$gen_clust
-bg <- c("#1f78b4","#4c417a","#06592A")
 
 # axes 1 & 2
 plot(Ivom.rda, type="n", scaling=3)
@@ -521,14 +613,14 @@ colnames(cand1) <- colnames(cand2) <- colnames(cand3) <- c("axis","snp","loading
 cand <- rbind(cand1, cand2, cand3)
 cand$snp <- as.character(cand$snp)
 
-foo <- matrix(nrow=(ncand), ncol=7)  # 7 columns for 7 predictors
-colnames(foo) <- c("ele","MAXWM","MINCM","PDM","SAL","CMD","COAST")
+foo <- matrix(nrow=(ncand), ncol=8)  # 8 columns for 8 predictors
+colnames(foo) <- c("ELE","AP","PDM","MAXWM","MINCM","SAL","CMD","COAST")
 
 ## calculate correlation of each candidate SNP to env variables
 for (i in 1:length(cand$snp)) {
   nam <- cand[i,2]
-  snp.gen <- gen[,nam]
-  foo[i,] <- apply(pred[, c(9,10,11,12,13,14,15)],2,function(x) cor(x,snp.gen))
+  snp.gen <- gen_atl[,nam]
+  foo[i,] <- apply(pred[, c(11,12,13,14,15,16,17,18)],2,function(x) cor(x,snp.gen))
 }
 
 cand <- cbind.data.frame(cand,foo)  
@@ -541,20 +633,21 @@ cand <- cand[!duplicated(cand$snp),]
 #find which predictors each candidate SNP is most associated with
 for (i in 1:length(cand$snp)) {
   bar <- cand[i,]
-  cand[i,11] <- names(which.max(abs(bar[4:10]))) # gives the variable
-  cand[i,12] <- max(abs(bar[4:10]))              # gives the correlation
+  cand[i,12] <- names(which.max(abs(bar[4:11]))) # gives the variable
+  cand[i,13] <- max(abs(bar[4:11]))              # gives the correlation
 }
 
-colnames(cand)[11] <- "predictor"
-colnames(cand)[12] <- "correlation"
+colnames(cand)[12] <- "predictor"
+colnames(cand)[13] <- "correlation"
 
-table(cand$predictor) 
+table(cand$predictor)
 
 #plot SNPs 
 sel <- cand$snp
 env <- cand$predictor
-#env[env=="ele"] <- '#1f78b4'
-env[env=="ele"] <- '#DC69B9'
+
+env[env=="ELE"] <- '#DC69B9'
+env[env=="AP"] <- '#28a99e'
 env[env=="MAXWM"] <- '#a6cee3'
 env[env=="MINCM"] <- '#6a3d9a'
 env[env=="PDM"] <- '#e31a1c'
@@ -574,32 +667,33 @@ col.pred[grep("Chr",col.pred)] <- '#f1eef6' # non-candidate SNPs
 empty <- col.pred
 empty[grep("#f1eef6",empty)] <- rgb(0,1,0, alpha=0) # transparent
 empty.outline <- ifelse(empty=="#00FF0000","#00FF0000","gray32")
-bg <- c('#1f78b4','#a6cee3','#6a3d9a','#e31a1c','#33a02c',"darkorange",'#DC69B9')
+bg <- c('#28a99e','#ffff33','#a6cee3','#6a3d9a','#e31a1c','#33a02c',"darkorange",'#DC69B9')
 
 # axes 1 & 2
 plot(Ivom.rda, type="n", scaling=3, xlim=c(-1,1), ylim=c(-1,1))
 # plot all snps with nonsig greyed out
-#points(Ivom.rda, display="species", pch=21, cex=1, col="gray32", bg=col.pred, scaling=3)
-# plot only sig snps
+points(Ivom.rda, display="species", pch=21, cex=1, col="gray32", bg=col.pred, scaling=3)
 points(Ivom.rda, display="species", pch=21, cex=1, col=empty.outline, bg=empty, scaling=3)
 text(Ivom.rda, scaling=3, display="bp", col="#0868ac", cex=1)
-legend("topright", legend=c("ele","MAXWM","MINCM","PDM","SAL","CMD","COAST"), bty="n", col="gray32", pch=21, cex=1, pt.bg=bg)
+legend("topright", legend=c("ele","AP","PDM","MAXWM","MINCM","SAL","CMD","COAST"), bty="n", col="gray32", pch=21, cex=1, pt.bg=bg)
 
 # axes 1 & 3
 plot(Ivom.rda, type="n", scaling=3, xlim=c(-1,1), ylim=c(-1,1), choices=c(1,3))
-#points(Ivom.rda, display="species", pch=21, cex=1, col="gray32", bg=col.pred, scaling=3, choices=c(1,3))
+points(Ivom.rda, display="species", pch=21, cex=1, col="gray32", bg=col.pred, scaling=3, choices=c(1,3))
 points(Ivom.rda, display="species", pch=21, cex=1, col=empty.outline, bg=empty, scaling=3, choices=c(1,3))
 text(Ivom.rda, scaling=3, display="bp", col="#0868ac", cex=1, choices=c(1,3))
-legend("topright", legend=c("MAXWM","MINCM","PDM","SAL","CMD","COAST"), bty="n", col="gray32", pch=21, cex=1, pt.bg=bg)
+legend("topright", legend=c("ele","AP","PDM","MAXWM","MINCM","SAL","CMD","COAST"), bty="n", col="gray32", pch=21, cex=1, pt.bg=bg)
 
 # axes 2 & 3
 plot(Ivom.rda, type="n", scaling=3, xlim=c(-1,1), ylim=c(-1,1), choices=c(2,3))
-#points(Ivom.rda, display="species", pch=21, cex=1, col="gray32", bg=col.pred, scaling=3, choices=c(1,3))
+points(Ivom.rda, display="species", pch=21, cex=1, col="gray32", bg=col.pred, scaling=3, choices=c(1,3))
 points(Ivom.rda, display="species", pch=21, cex=1, col=empty.outline, bg=empty, scaling=3, choices=c(1,3))
 text(Ivom.rda, scaling=3, display="bp", col="#0868ac", cex=1, choices=c(1,3))
-legend("topright", legend=c("MAXWM","MINCM","PDM","SAL","CMD","COAST"), bty="n", col="gray32", pch=21, cex=1, pt.bg=bg)
+legend("topright", legend=c("ele","AP","PDM","MAXWM","MINCM","SAL","CMD","COAST"), bty="n", col="gray32", pch=21, cex=1, pt.bg=bg)
 
-write.csv(cand, "./results_expanded_data/rda_cand_snps.csv")
+write.csv(cand, "atl_rda_cand_snps.csv")
+
+terra::plot(bioclim[[12]])
 ###########################
 ## LD decay plotting script 
 ###########################

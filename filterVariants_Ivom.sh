@@ -1,11 +1,11 @@
 #!/bin/bash
-#SBATCH --job-name=vcftools_makeTajDvcf
+#SBATCH --job-name=queryVCF
 #SBATCH --partition=batch
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=1
-#SBATCH --mem=16gb
-#SBATCH --time=7-00:00:00
+#SBATCH --mem=8gb
+#SBATCH --time=1-00:00:00
 #SBATCH --mail-type=END,FAIL
 #SBATCH --output=/scratch/bjl31194/logs/%x_%j.out
 #SBATCH --error=/scratch/bjl31194/logs/%x_%j.error
@@ -99,10 +99,10 @@ cd $DATADIR
 ## Filter and subset specifically for Tajima's D (no filter on MAF, random sample)
 
 # gatk SelectVariants --select-random-fraction 0.015 -V Ilex1-5_names.vcf.gz --select-type-to-include SNP --restrict-alleles-to BIALLELIC -O Ilex1-5_random_subset.vcf
-vcftools --vcf Ilex1-5_random_subset.vcf --remove-indels --minQ $QUAL \
---min-meanDP $MIN_DEPTH --max-meanDP $MAX_DEPTH --mac 1 \
---minDP $MIN_DEPTH --maxDP $MAX_DEPTH --max-missing $MISS --recode --stdout | bgzip -c > \
-$VCF_OUT
+# vcftools --vcf Ilex1-5_random_subset.vcf --remove-indels --minQ $QUAL \
+# --min-meanDP $MIN_DEPTH --max-meanDP $MAX_DEPTH --mac 1 \
+# --minDP $MIN_DEPTH --maxDP $MAX_DEPTH --max-missing $MISS --recode --stdout | bgzip -c > \
+# $VCF_OUT
 
 # vcftools --gzvcf Ivom1-5_atlantic.vcf.gz \
 # --TajimaD 100000 \
@@ -129,5 +129,8 @@ $VCF_OUT
 
 #bcftools view Ivom_wild_filter.vcf -Oz -o Ivom_wild_filter.vcf.gz
 # bcftools index -t --threads 4 Ivom_wild_filter.vcf.gz
-# bcftools view Ivom_wild_filter.vcf.gz -R cand_regions_EHH_dune.txt \
-# -Ov -o EHH_dune_cand_region_snps.vcf
+bcftools view Ivom_wild_filter.vcf.gz -R XPEHH_cand_regions_cvi_atl_query.txt \
+-Ov -o XPEHH_cand_snps_cvi_atl.vcf
+
+bcftools view Ivom_wild_filter.vcf.gz -R XPEHH_cand_regions_cvi_gulf_query.txt \
+-Ov -o XPEHH_cand_snps_cvi_gulf.vcf

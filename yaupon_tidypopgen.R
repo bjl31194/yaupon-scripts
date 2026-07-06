@@ -18,16 +18,24 @@ setwd("~/Library/CloudStorage/OneDrive-UniversityofGeorgia/yaupon/vcf/plates1-5"
 ###########################
 ## Data import ##
 ###########################
-
+gt_as_vcf(Ivom_wild_gt, "Ivom_wild.vcf", overwrite = TRUE)
+meta <- Ivom_wild_gt %>%
+  select(id, sex, population)
+write_tsv(meta, "diyabc_meta.txt")
 # import data from VCF to gen tibble
-Ilex_gt <- gen_tibble("Ilex1-5_vcftools_filter.vcf.gz")
+Ilex_gt <- gen_tibble("Ilex1-5_vcftools_filter.vcf.gz", backingfile = "Ilex1-5_vcftools_filter")
 Ilex_gt <- gt_load('/Users/ben/Library/CloudStorage/OneDrive-UniversityofGeorgia/yaupon/vcf/plates1-5/Ilex1-5_vcftools_filter.vcf.gt')
 Ivom_ig_gt <- gen_tibble("Ivom1-5_filter_names.ann.intergenic.vcf")
+gt_update_backingfile(Ivom_ig_gt, backingfile = "Ivom_ig_gt")
+Ivom_wild_gt <- gt_load("Ivom_wild_gt.rds")
 #Ivom_ig_gt <- gt_load("Ivom1-5_filter_names.ann.intergenic.gt")
 # add population metadata
 pops <- read.csv("Ilex_meta.csv")
 wild_pops <- read.csv("Ivom1-5_wild_meta.csv")
 pops <- as_tibble(pops)
+wild_pops <- as_tibble(wild_pops)
+Ivom_wild_gt <- Ivom_wild_gt %>%
+  mutate(gen_clust_K2 = wild_pops$gen_cluster_K2)
 Ilex_gt <- Ilex_gt %>% left_join(pops, by = "id")
 flagged_feral <- c("VA-FR-2","VA-FR-2X","FL-BE-1","VA-FR-1","VA-FR-1X","NC-CB-1","VA-FR-3","VA-FR-3X","NC-KW-2","NC-CB-2")
 #Ivom_ig_gt <- Ivom_ig_gt %>% left_join(pops, by = "id")
@@ -52,7 +60,11 @@ ggplot() +
 ###############################
 ## for use with RDA script ##
 ###############################
-
+indiv_qc_Ivom <- Ivom_wild_gt %>% qc_report_indiv()
+autoplot(indiv_qc_Ivom, type = "scatter")
+loci_qc_Ivom <- Ivom_wild_gt %>% qc_report_loci()
+autoplot(loci_qc_Ivom, type = "maf")
+autoplot(loci_qc_Ivom, type = "missing")
 # prepare for export to RDA
 # non-cultivated IVV only 
 Ivom_wild_gt <- Ivom_gt %>%
@@ -61,23 +73,33 @@ Ivom_wild_gt <- Ivom_gt %>%
   filter(site != "MC-AR")
 Ivom_wild_gt <- Ivom_wild_gt %>% select_loci_if(loci_maf(genotypes) > 0)
 #Ivom_wild_gt <- Ivom_wild_gt %>% filter(indiv_missingness(genotypes) < 0.2)
-Ivom_wild_gt <- Ivom_wild_gt %>% select_loci_if(loci_missingness(genotypes) < 0.1)
+Ivom_wild_gt <- Ivom_wild_gt %>% select_loci_if(loci_missingness(genotypes) < 0.05)
 Ivom_wild_gt <- Ivom_wild_gt %>% select_loci_if(loci_maf(genotypes) > 0.05)
-Ivom_wild_gt <- gt_update_backingfile(Ivom_wild_gt, backingfile = "Ivom_wild_gt.rds")
+Ivom_wild_gt <- gt_update_backingfile(Ivom_wild_gt, backingfile = "Ivom_wild_gt")
 Ivom_wild_gt <- gt_impute_simple(Ivom_wild_gt, method = "mode")
 Ivom_wild_gt <- Ivom_wild_gt %>%
   select_loci_if(loci_ld_clump(Ivom_wild_gt, thr_r2 = 0.2))
 gt_uses_imputed(Ivom_wild_gt)
 gt_set_imputed(Ivom_wild_gt, TRUE)
 gen <- gt_as_genind(Ivom_wild_gt)
+# split into east vs west
+gen_atl <- Ivom_wild_gt %>%
+  filter(gen_clust_K2 == 1) %>%
+  select_loci_if(loci_maf(genotypes) > 0) %>%
+  gt_as_genind()
+gen_gulf <- Ivom_wild_gt %>%
+  filter(gen_clust_K2 == 2) %>%
+  select_loci_if(loci_maf(genotypes) > 0) %>%
+  gt_as_genind()
+
 
 # prepare intergenic dataset 
 Ivom_ig_gt <- Ivom_ig_gt %>%
   filter(id %in% Ivom_wild_gt$id)
 #Ivom_ig_gt <- Ivom_ig_gt %>% filter(indiv_missingness(genotypes) < 0.2)
 Ivom_ig_gt <- Ivom_ig_gt %>% select_loci_if(loci_missingness(genotypes) < 0.1)
-#Ivom_ig_gt <- Ivom_ig_gt %>% select_loci_if(loci_maf(genotypes) > 0.01)
-Ivom_ig_gt <- gt_update_backingfile(Ivom_ig_gt, backingfile = tempfile())
+# Ivom_ig_gt <- Ivom_ig_gt %>% select_loci_if(loci_maf(genotypes) > 0.01)
+Ivom_ig_gt <- gt_update_backingfile(Ivom_ig_gt, backingfile = "Ivom_ig_gt")
 Ivom_ig_gt <- gt_impute_simple(Ivom_ig_gt, method = "mode")
 gt_uses_imputed(Ivom_ig_gt)
 gt_set_imputed(Ivom_ig_gt, TRUE)
@@ -545,16 +567,21 @@ pop_Fst <- pop_Fst %>%
 
 ## pairwise Fst (Weir and Cockerham 1984) ##
 
-pairwise_pop_Fst <- Ivom_wild_gt %>%
+pairwise_site_Fst <- Ivom_wild_gt %>%
   group_by(site) %>%
+  filter(site %!in% single_sample) %>%
+  pairwise_pop_fst(type="tidy", method="WC84")
+
+pairwise_pop_Fst <- Ivom_wild_gt %>%
+  group_by(population) %>%
   filter(site %!in% single_sample) %>%
   pairwise_pop_fst(type="tidy", method="WC84")
 
 Ivom_wild_gt <- Ivom_wild_gt %>% group_by(cluster)
 pairwise_cluster_Fst <- pairwise_pop_fst(Ivom_wild_gt, type="tidy", method="WC84")
 
-write.csv(pairwise_cluster_Fst, "pairwise_pop_Fst_cluster_Ivomwild.csv")
-
+write.csv(pairwise_pop_Fst, "pairwise_pop_Fst_Ivomwild.csv")
+write.csv(pairwise_site_Fst, "pairwise_site_Fst_Ivomwild.csv")
 
 pop_Fst <- pop_Fst %>%
   filter(value != "NaN")
@@ -859,20 +886,36 @@ Ivom_noMAF_gt <- Ivom_noMAF_gt %>%
   filter(id %!in% flagged_feral) %>%
   filter(site != "MC-AR")
 Ivom_noMAF_gt <- Ivom_noMAF_gt %>% select_loci_if(loci_maf(genotypes) > 0)
-Ivom_noMAF_gt <- Ivom_noMAF_gt %>% select_loci_if(loci_missingness(genotypes) < 0.1)
-Ivom_noMAF_gt <- Ivom_noMAF_gt %>% select_loci_if(loci_maf(genotypes) > 0.0012)
+#Ivom_noMAF_gt <- Ivom_noMAF_gt %>% select_loci_if(loci_missingness(genotypes) < 0.1)
+#Ivom_noMAF_gt <- Ivom_noMAF_gt %>% select_loci_if(loci_maf(genotypes) > 0.002)
 ## estimate global Tajima's D values by superpop 
+taj_d_global <- Ivom_noMAF_gt %>%
+  ungroup() %>%
+  pop_tajimas_d()
+
 taj_d_by_site <- Ivom_noMAF_gt %>% 
   group_by(site) %>%
   pop_tajimas_d()
+
+taj_d_by_pop <- Ivom_noMAF_gt %>%
+  group_by(population) %>%
+  pop_tajimas_d()
+
+pop_clusters <- Ivom_noMAF_gt$population %>%
+  unique() %>%
+  sort()
 
 wild_sites <- Ivom_noMAF_gt$site %>%
   unique() %>%
   sort()
 
 taj_d <- sapply(taj_d_by_site, `[[`, 1)
-
+taj_d <- sapply(taj_d_by_pop, `[[`, 1)
 taj_d_by_site_2 <- tibble(wild_sites,taj_d)
+
+write_tsv(taj_d_by_site_2,"tajD_by_site.tsv")
+write_tsv(taj_d_by_pop_2,"tajD_by_pop.tsv")
+taj_d_by_pop_2 <- tibble(pop_clusters, taj_d)
 
 taj_d_by_site_2 <- taj_d_by_site_2 %>% 
   mutate(lat = site_coords[match(taj_d_by_site_2$wild_sites,site_coords$Site),2],
