@@ -66,4 +66,4 @@ structure_threader plot -i . -f structure -K 2 3 4 5 6 7 8 --ind indfile_Ivom_wi
 
 ## pong - can install via conda and use locally for STRUCTURE/ADMIXTURE visualization
 ## use the admixture proportions from STRUCTURE output (*.f)
-# pong -m pong_filemap_Ivom1-5_K4.txt -i ind2pop_Ivom1-5.txt -n pop_order_Ivom1-5.txt
+# pong -m pong_filemap_Ivomwild.txt -i ind2pop_Ivomwild.csv -n pop_order_Ivomwild.txt

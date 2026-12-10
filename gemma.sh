@@ -1,5 +1,5 @@
 #!/bin/bash
-#SBATCH --job-name=gemma_Ivom_wild
+#SBATCH --job-name=gemma_Ivom_wild_hap2
 #SBATCH --partition=batch
 #SBATCH --nodes=1
 #SBATCH --ntasks=1

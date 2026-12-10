@@ -12,6 +12,8 @@ library(ggtext)
 library(LEA)
 library(ggrepel)
 library(sf)
+library(readxl)
+library(sp)
 setwd("~/Library/CloudStorage/OneDrive-UniversityofGeorgia/yaupon/vcf/plates1-5")
 
 '%!in%' <- function(x,y)!('%in%'(x,y))
@@ -24,7 +26,7 @@ meta <- Ivom_wild_gt %>%
 write_tsv(meta, "diyabc_meta.txt")
 # import data from VCF to gen tibble
 Ilex_gt <- gen_tibble("Ilex1-5_vcftools_filter.vcf.gz", backingfile = "Ilex1-5_vcftools_filter")
-Ilex_gt <- gt_load('/Users/ben/Library/CloudStorage/OneDrive-UniversityofGeorgia/yaupon/vcf/plates1-5/Ilex1-5_vcftools_filter.vcf.gt')
+Ilex_gt <- gt_load('/Users/ben/Library/CloudStorage/OneDrive-UniversityofGeorgia/yaupon/vcf/plates1-5/Ilex1-5_vcftools_filter.gt')
 Ivom_ig_gt <- gen_tibble("Ivom1-5_filter_names.ann.intergenic.vcf")
 gt_update_backingfile(Ivom_ig_gt, backingfile = "Ivom_ig_gt")
 Ivom_wild_gt <- gt_load("Ivom_wild_gt.rds")
@@ -41,22 +43,54 @@ flagged_feral <- c("VA-FR-2","VA-FR-2X","FL-BE-1","VA-FR-1","VA-FR-1X","NC-CB-1"
 #Ivom_ig_gt <- Ivom_ig_gt %>% left_join(pops, by = "id")
 Ilex_gt %>% glimpse()
 
-# visualize on map
+# visualize sites on map
 Ivom_gt <- gt_add_sf(Ivom_gt, c("lon", "lat"))
+Ivom_wild_gt <- gt_add_sf(Ivom_wild_gt, c("lon", "lat"))
+site_coords <- read.csv("coordinates_Ivom384.csv", header=TRUE)
+site_coords <- st_as_sf(site_coords, coords = c("lon","lat"), crs = 4326)
+ehh_sites <- c("FL-FC","GA-DP","SC-HI","GA-JK","AL-CW","AL-PG","FL-SJ","FL-TH")
+ehh_coords <- site_coords %>%
+  filter(id %in% ehh_sites)
+write_csv(ehh_coords, "ehh_sites.csv")
+ehh_coords <- read_csv("ehh_sites.csv")
+ehh_coords <- st_as_sf(ehh_coords, coords = c("lon","lat"), crs = 4326)
+
 map <- ne_countries(
   continent = "North America",
   type = "map_units", scale = "medium"
 )
+# ehh sites + RDA sites
+
+RDA_coords <- site_coords %>%
+  filter(id %in% wild_pops$site) %>%
+  filter(id %!in% ehh_sites)
 
 ggplot() +
   geom_sf(data = map) +
-  geom_sf(data = Ivom_gt$geometry) +
+  geom_sf(data = RDA_coords$geometry) +
+  geom_sf(data = ehh_coords$geometry, aes(color = ehh_coords$ecology, 
+                                          shape = ehh_coords$region)) +
+  scale_shape_manual(values = c(15, 17)) +
+  
   coord_sf(
-    xlim = c(-105, -75),
-    ylim = c(20, 42)
+    xlim = c(-100, -75),
+    ylim = c(25, 37)
   ) +
-  theme_minimal()
+  theme_minimal() +
+  labs(color = "Site Category", shape = "Site Region") 
 
+#ehh sites only
+ggplot() +
+  geom_sf(data = map) +
+  geom_sf(data = ehh_coords$geometry, aes(color = ehh_coords$ecology, 
+                                          shape = ehh_coords$region)) +
+  coord_sf(
+    xlim = c(-90, -75),
+    ylim = c(25, 35)
+  ) +
+  theme_minimal() +
+  labs(color = "Site Category", shape = "Site Region") +
+  guides(size = "none")
 ###############################
 ## for use with RDA script ##
 ###############################
@@ -66,6 +100,29 @@ loci_qc_Ivom <- Ivom_wild_gt %>% qc_report_loci()
 autoplot(loci_qc_Ivom, type = "maf")
 autoplot(loci_qc_Ivom, type = "missing")
 # prepare for export to RDA
+
+# for rooted NJ tree (Chiapas as outgroup)
+tree_gt <- Ilex_gt %>%
+  filter(spp == "vomitoria" | spp == "mxsubspp") %>%
+  filter(population != "cultivated") %>%
+  filter(id %!in% flagged_feral) %>%
+  filter(site != "MC-AR")
+tree_gt <- tree_gt %>% select_loci_if(loci_maf(genotypes) > 0)
+tree_gt <- tree_gt %>% select_loci_if(loci_maf(genotypes) > 0.003)
+tree_gt <- tree_gt %>% select_loci_if(loci_missingness(genotypes) < 0.2)
+tree_gt <- gt_update_backingfile(tree_gt, backingfile = "tree_gt")
+tree_gt <- gt_impute_simple(tree_gt, method = "mode")
+tree_gt <- tree_gt %>%
+  select_loci_if(loci_ld_clump(tree_gt, thr_r2 = 0.2))
+
+gt_as_vcf(tree_gt,"Ivom_wild_mx_outgroup.vcf", overwrite = TRUE)
+
+## for Ivom data
+Ivom_gt <- Ilex_gt %>%
+  filter(spp == "vomitoria")
+# remove monomorphic loci
+Ivom_gt <- Ivom_gt %>% select_loci_if(loci_maf(genotypes) > 0)
+
 # non-cultivated IVV only 
 Ivom_wild_gt <- Ivom_gt %>%
   filter(population != "cultivated") %>%
@@ -116,11 +173,7 @@ loci_qc_Ilex <- Ilex_gt %>% qc_report_loci()
 autoplot(loci_qc_Ivom, type = "maf")
 autoplot(loci_qc_Ivom, type = "missing")
 
-## for Ivom data
-Ivom_gt <- Ilex_gt %>%
-  filter(spp == "vomitoria")
-# remove monomorphic loci
-Ivom_gt <- Ivom_gt %>% select_loci_if(loci_maf(genotypes) > 0)
+
 
 ## prepare data for gemma ##
 sexed_gt <- Ilex_gt %>%
@@ -160,7 +213,8 @@ gt_as_plink(rp_gt, file = "Ivom_wild_rp_out_all.bed", type = "bed")
 rp_gt %>%
   select(id,lat,lon,site) %>%
   write_tsv("RangeExp_coords_all.tsv")
-#check out data by individuals, QC
+
+# check out data by individuals, QC
 Ivom_gt %>% show_genotypes(indiv_indices = 1:5, loci_indices = 1:10)
 head(Ivom_gt %>% show_loci())
 indiv_qc_Ivom <- Ivom_gt %>% qc_report_indiv()
@@ -196,25 +250,121 @@ Ivom_gt <- Ivom_gt %>%
 pop_freqs <- loci_alt_freq(Ivom_gt)
 Ivom_wild_gt <- Ivom_wild_gt %>%
   group_by(site)
-pop_freqs <- loci_alt_freq(Ivom_wild_gt)
-
+pop_freqs <- Ivom_wild_gt %>%
+  group_by(site) %>%
+  loci_alt_freq()
+snp_freqs <- filter(pop_freqs, loci == "Chr12_24421992")
 ############
 ## PCA ##
 ############
-# Ilex multispecies subset
-redrep_list <- read_tsv("redrep.txt", col_names = FALSE)
+# make Ilex multispecies subset
+otherspp <- Ilex_gt %>% 
+  filter(spp != "vomitoria") %>%
+  select(id)
+ivv_list <- c("GA-SP-1","AR-CT-5","TX-LB-1","MS-KO-1","AL-CW-4","FL-AN-1","FL-EF-6","SC-HT-1","NC-BX-4","VA-KP-4")
+ivv <- Ilex_gt %>%
+  filter(id %in% ivv_list) %>%
+  select(id)
+redrep <- rbind(otherspp,ivv)
+write_tsv(redrep, "redrep_10ivv.txt", col_names = FALSE)
+
+# make reduced gt
+redrep_list <- read_tsv("redrep_10ivv.txt", col_names = FALSE)
 redrep_gt <- Ilex_gt %>%
   filter(id %in% redrep_list$X1)
 redrep_gt <- gt_update_backingfile(redrep_gt, backingfile = tempfile())
 redrep_gt <- redrep_gt %>% select_loci_if(loci_maf(genotypes) > 0)
-redrep_gt_imp <- gt_impute_simple(redrep_gt_imp, method = "mode")
+indiv_qc_redrep <- redrep_gt %>% qc_report_indiv()
+autoplot(indiv_qc_redrep, type = "scatter")
+loci_qc_redrep <- redrep_gt %>% qc_report_loci()
+autoplot(loci_qc_redrep, type = "maf")
+autoplot(loci_qc_redrep, type = "missing")
+
+redrep_gt <- redrep_gt %>% select_loci_if(loci_missingness(genotypes) < 0.5)
+
+redrep_gt_imp <- gt_impute_simple(redrep_gt, method = "mode")
 redrep_gt_imp <- gt_update_backingfile(redrep_gt_imp, backingfile = tempfile())
 gt_as_vcf(redrep_gt, "./Ilex_spp.vcf", overwrite = TRUE)
 
-Ilex_pca <- gt_pca_partialSVD(redrep_gt_imp, k=7)
+redrep_pca <- gt_pca_partialSVD(redrep_gt_imp, k=10)
+autoplot(redrep_pca, type = "screeplot")
+autoplot(redrep_pca, type = "scores", k = c(1,3)) +
+  aes(color = redrep_gt$spp) +
+  labs(color = "spp")
+
+# add pcs to gt data
+pcs <- augment(x = redrep_pca, data = redrep_gt)
+eigenvalues <- tidy(redrep_pca, "eigenvalues")
+
+xlab <- paste("Axis 1 (", round(eigenvalues[1, 3], 1), " %)",
+              sep = ""
+)
+ylab <- paste("Axis 2 (", round(eigenvalues[2, 3], 1), " %)",
+              sep = ""
+)
+
+gg_color_hue <- function(n) {
+  hues = seq(15, 375, length = n + 1)
+  hcl(h = hues, l = 65, c = 100)[1:n]
+}
+
+cols = gg_color_hue(9)
+pcs <- pcs %>% rename(species = spp)
+ggplot(data = pcs, aes(x = .fittedPC1, y = .fittedPC2)) +
+  geom_hline(yintercept = 0) +
+  geom_vline(xintercept = 0) +
+  geom_point(aes(fill = species),
+             shape = 21, size = 3, stroke = 0.1, show.legend = TRUE
+  ) +
+  #scale_fill_paletteer_d(palette="lisa::C_M_Coolidge") +
+  scale_fill_manual(values = cols) +
+  #geom_text_repel(aes(label=id), size=1, max.overlaps=Inf, show.legend=FALSE) +
+  labs(x = xlab, y = ylab)
+#ggtitle("I. vomitoria PCA")
+
+
+Ilex_gt_imp <- gt_impute_simple(Ilex_gt, method = "mode")
+Ilex_pca <- gt_pca_partialSVD(Ilex_gt_imp, k=8)
 autoplot(Ilex_pca, type = "screeplot")
 autoplot(Ilex_pca, type = "scores", k = c(1,2)) +
-  aes(color = redrep_gt$spp) +
+  aes(color = Ilex_gt$spp) +
+  labs(color = "spp")
+
+pcs <- augment(x = Ilex_pca, data = redrep_gt)
+eigenvalues <- tidy(Ilex_pca, "eigenvalues")
+
+xlab <- paste("Axis 1 (", round(eigenvalues[1, 3], 1), " %)",
+              sep = ""
+)
+ylab <- paste("Axis 2 (", round(eigenvalues[2, 3], 1), " %)",
+              sep = ""
+)
+
+gg_color_hue <- function(n) {
+  hues = seq(15, 375, length = n + 1)
+  hcl(h = hues, l = 65, c = 100)[1:n]
+}
+
+cols = gg_color_hue(8)
+
+ggplot(data = pcs, aes(x = .fittedPC1, y = .fittedPC2)) +
+  geom_hline(yintercept = 0) +
+  geom_vline(xintercept = 0) +
+  geom_point(aes(fill = spp),
+             shape = 21, size = 3, stroke = 0.1, show.legend = TRUE
+  ) +
+  #scale_fill_paletteer_d(palette="lisa::C_M_Coolidge") +
+  scale_fill_manual(values = cols) +
+  geom_text_repel(aes(label=id), size=1, max.overlaps=Inf, show.legend=FALSE) +
+  labs(x = xlab, y = ylab)
+#ggtitle("I. vomitoria PCA")
+
+# full set
+Ilex_gt_imp <- gt_impute_simple(Ilex_gt, method = "mode")
+Ilex_pca <- gt_pca_partialSVD(Ilex_gt_imp, k=8)
+autoplot(Ilex_pca, type = "screeplot")
+autoplot(Ilex_pca, type = "scores", k = c(1,2)) +
+  aes(color = Ilex_gt$spp) +
   labs(color = "spp")
 
 pcs <- augment(x = Ilex_pca, data = redrep_gt)
@@ -292,7 +442,7 @@ ggplot(data = pcs, aes(x = .fittedPC1, y = .fittedPC2)) +
   ) +
   #scale_fill_paletteer_d(palette="lisa::C_M_Coolidge") +
   scale_fill_manual(values = cols) +
-  geom_text_repel(aes(label=id), size=1, max.overlaps=Inf, show.legend=FALSE) +
+  #geom_text_repel(aes(label=id), size=1, max.overlaps=Inf, show.legend=FALSE) +
   labs(x = xlab, y = ylab)
   #ggtitle("I. vomitoria PCA")
 
@@ -330,6 +480,8 @@ Ivom_gt %>% ggplot(aes(.fittedPC1, .fittedPC2, color = superpop)) +
 autoplot(Ivom_pca, type = "loadings")
 
 flagged_feral <- c("VA-FR-2","VA-FR-2X","FL-BE-1","VA-FR-1","VA-FR-1X","NC-CB-1","VA-FR-3","VA-FR-3X","NC-KW-2","NC-CB-2")
+
+
 
 ## non-cultivated IVV only ##
 Ivom_wild_gt <- Ivom_gt %>%
@@ -400,7 +552,7 @@ Ivom_clusters <- gt_cluster_pca_best_k(Ivom_clusters)
 Ivom_clusters$best_k <- 3
 Ivom_dapc <- gt_dapc(Ivom_clusters)
 autoplot(Ivom_dapc, type = "scores")
-autoplot(Ivom_dapc, type = "components", group = Ivom_gt$population)
+autoplot(Ivom_dapc, type = "components", group = Ivom_wild_gt$cluster)
 autoplot(Ivom_dapc, "loadings")
 
 # plot on map
@@ -529,23 +681,34 @@ ggplot() +
 ############################
 ## Mantel Test for IBD ##
 ############################
+library(geodist)
+Ivom_gulf <- Ivom_wild_gt %>%
+  filter(population == "gulf")
+Ivom_gulf <- gt_update_backingfile(Ivom_gulf, backingfile = tempfile())
 
+Ivom_gulf_noTX <- Ivom_gulf %>%
+  filter(state != "TX")
+Ivom_gulf_noTX <- gt_update_backingfile(Ivom_gulf_noTX, backingfile = tempfile())
 # generate allele sharing matrix
-X <- attr(Ivom_wild_gt$genotypes, "fbm")
+X <- attr(Ivom_gulf_noTX$genotypes, "fbm")
 GSM <- snp_allele_sharing(X)
+Dgen <- dist(GSM)
+
+# calculate Euclidian geographic distances
+Dgeo <- dist(cbind(Ivom_gulf_noTX$lat,Ivom_gulf_noTX$lon), diag=T, upper=T)
 
 #visualize correlation
 par(mar=c(4,4,0,0))
-dens <- MASS::kde2d(Dgeodist, Dgen, n=300)
+dens <- MASS::kde2d(Dgeo, Dgen, n=300)
 plot(Dgeodist, GSM, pch=20, cex=0.5,  
      xlab="Geographic Distance", ylab="Genetic Distance")
 image(dens, col=transp(myPal(300), 0.7), add=TRUE)
 abline(lm(GSM ~ Dgeodist))
 lines(loess.smooth(Dgeodist, GSM), col="red")
 
-Dgen <- dist(GSM)
-Dgeo <- dist(cbind(pcs$lat,pcs$lon), diag=T, upper=T)
-Dgeodist <- geodist(cbind(pcs$lon,pcs$lat))
+
+
+Dgeodist <- geodist(cbind(Ivom_gulf_noTX$lon,Ivom_gulf_noTX$lat))
 mtest <- vegan::mantel(Dgen,Dgeodist, method="spearman")
 
 cor(Ivom_wild_gt$lon, Ivom_wild_gt$het_obs)
@@ -605,6 +768,10 @@ ggplot() +
   theme_minimal()
 
 # pairwise Fst plotting
+pairwise_pop_Fst <- read_csv("./results_expanded_data/Chapter1/pairwise_site_Fst_Ivomwild.csv")
+pairwise_pop_Fst <- pairwise_pop_Fst %>%
+  select(site_1,site_2,value)
+
 ggplot(data = pairwise_pop_Fst, aes(x=site_1, y=site_2, fill=value)) + 
   geom_tile() +
   #geom_text(data=pairwise_pop_Fst, aes(label=round(value, 2))) +
@@ -646,12 +813,141 @@ ggplot() +
   ) +
   theme_minimal()
 
+######################################
+## Genomewide Fst in windows ##
+######################################
+
+# import list of curated samples and filter gt 
+atlset <- read_csv("atl_EHHset.csv", col_names = FALSE)
+
+atlEHH_gt <- Ivom_wild_gt %>%
+  filter(id %in% atlset$X1) %>%
+  group_by(ecotype)
+  
+window_fst_atl <- windows_pairwise_pop_fst(atlEHH_gt, type = "tidy", 
+                                           method = "WC84", window_size = 250000, 
+                                           step_size = 10000, size_unit = "bp")
+
+# get lengths of chromosomes and make cumulative base pair counts
+fst_pos_cum <- window_fst_atl %>%
+  drop_na() %>%
+  group_by(chromosome) %>%
+  dplyr::summarise(max_bp = max(end)) %>%
+  mutate(bp_add = lag(cumsum(max_bp), default = 0)) %>%
+  dplyr::select(chromosome, bp_add)
+
+# add cumulative counts back to original df
+window_fst_atl <- window_fst_atl %>%
+  inner_join(fst_pos_cum, by = "chromosome") %>%
+  mutate(bp_cum = as.numeric(end) + as.numeric(bp_add)) 
+
+# make list of chromosomes and their starting positions for x axis
+fst_axis_set <- window_fst_atl %>%
+  group_by(chromosome) %>%
+  summarize(center = mean(bp_cum))
+
+window_fst_atl <- window_fst_atl %>%
+  drop_na()
+
+# the plot
+genomewide_fst <- ggplot(window_fst_atl, aes(
+  x = bp_cum, y = value,
+  color = as_factor(stat_name)
+)) +
+  facet_wrap(~stat_name) +
+  geom_hline(
+    yintercept = 0, color = "grey40",
+    linetype = "dashed"
+  ) +
+  geom_point(alpha = 0.75) +
+  scale_x_continuous(
+    label = fst_axis_set$chromosome,
+    breaks = fst_axis_set$center
+  ) +
+  labs(x = "Genomic Position", y = "FST") +
+  #theme_minimal() + # for white background
+  theme(
+    legend.position = "none",
+    panel.grid.major.x = element_blank(),
+    panel.grid.minor.x = element_blank(),
+    #axis.title.y = element_markdown(),
+    axis.text.x = element_text(angle = 60, size = 8, vjust = 0.5)
+  )
+genomewide_fst
+
+n <- 1
+top_0.01_atl <- window_fst_atl[window_fst_atl$value > quantile(window_fst_atl$value, prob = 1-n/100),]
+
+## For Gulf set ##
+
+# import list of curated samples and filter gt 
+gulfset <- read_csv("gulf_EHHset.csv", col_names = FALSE)
+
+gulfEHH_gt <- Ivom_wild_gt %>%
+  filter(id %in% gulfset$X1) %>%
+  group_by(ecotype)
+
+window_fst_gulf <- windows_pairwise_pop_fst(gulfEHH_gt, type = "tidy", 
+                                           method = "WC84", window_size = 50000, 
+                                           step_size = 5000, size_unit = "bp")
+
+# get lengths of chromosomes and make cumulative base pair counts
+fst_pos_cum <- window_fst_gulf %>%
+  drop_na() %>%
+  group_by(chromosome) %>%
+  dplyr::summarise(max_bp = max(end)) %>%
+  mutate(bp_add = lag(cumsum(max_bp), default = 0)) %>%
+  dplyr::select(chromosome, bp_add)
+
+# add cumulative counts back to original df
+window_fst_gulf <- window_fst_gulf %>%
+  inner_join(fst_pos_cum, by = "chromosome") %>%
+  mutate(bp_cum = as.numeric(end) + as.numeric(bp_add)) 
+
+# make list of chromosomes and their starting positions for x axis
+fst_axis_set <- window_fst_gulf %>%
+  group_by(chromosome) %>%
+  summarize(center = mean(bp_cum))
+
+window_fst_gulf <- window_fst_gulf %>%
+  drop_na()
+
+# the plot
+genomewide_fst <- ggplot(window_fst_gulf, aes(
+  x = bp_cum, y = value,
+  color = as_factor(stat_name)
+)) +
+  facet_wrap(~stat_name) +
+  geom_hline(
+    yintercept = 0, color = "grey40",
+    linetype = "dashed"
+  ) +
+  geom_point(alpha = 0.75) +
+  scale_x_continuous(
+    label = fst_axis_set$chromosome,
+    breaks = fst_axis_set$center
+  ) +
+  labs(x = "Genomic Position", y = "FST") +
+  #theme_minimal() + # for white background
+  theme(
+    legend.position = "none",
+    panel.grid.major.x = element_blank(),
+    panel.grid.minor.x = element_blank(),
+    #axis.title.y = element_markdown(),
+    axis.text.x = element_text(angle = 60, size = 8, vjust = 0.5)
+  )
+genomewide_fst
+
+n <- 1
+top_0.01_gulf <- window_fst_gulf[window_fst_gulf$value > quantile(window_fst_gulf$value, prob = 1-n/100),]
+
+
+
 # calculate Fst in windows
 Ivom_gt <- Ivom_gt %>% group_by(population)
 window_pop_fst <- windows_pairwise_pop_fst(Ivom_gt, type = "tidy", 
-                                           method = "WC84", window_size = 50000, 
-                                           step_size = 10000, size_unit = "bp")
-
+                                           method = "WC84", window_size = 10000, 
+                                           step_size = 8000, size_unit = "bp")
 
 # get just atlantic-gulf comparisons
 gulf_atl_fst <- window_pop_fst %>% 
@@ -1152,7 +1448,7 @@ results_reg1 <- run.single.region(region="REGION_1", pop=pop, psi=psi_t, xlen=40
 results_reg2 <- run.single.region(region="REGION_2", pop=pop, psi=psi_t, xlen=10, ylen=20)
 
 summary.origin.results(results)
-plot.origin.results(results, add.samples = F)
+plot.origin.results(results, add.samples = F, add.sample.het = T)
 summary.origin.results(results_reg1)
 plot.origin.results(results_reg1)
 summary.origin.results(results_reg2)
@@ -1348,6 +1644,7 @@ ihsgulflist <- vector("list", length = n)
 xplist <- vector("list", length = n)
 rsblist <- vector("list", length = n)
 # make list of chromosome names
+
 for (i in 1:n) {
   chrom <- ifelse(i < 10, paste("Chr0",i, sep=""), paste("Chr",i, sep=""))
   chrlist[i] <- chrom
@@ -1405,8 +1702,8 @@ colnames(xpehh_wg) <- c("CHR", "POSITION", "XPEHH_dune_inland", "LOGPVALUE")
 manhattanplot(xpehh_wg,
               main = "XP-EHH (Gulf Dune x Inland Populations)",
               pval = FALSE,
-              threshold = c(100),
-              cr = cand_regions_xp_gulf)
+              threshold = c(100))
+              #cr = cand_regions_xp_gulf)
 manhattanplot(ihs_atl_wg,
               main = "iHS (Dune Populations)",
               pval = TRUE,
@@ -1430,16 +1727,19 @@ cand_regions_ihs_gulf <- calc_candidate_regions(ihs_gulf_wg, threshold = ihs_gul
                                                min_n_extr_mrk = 3, pval = TRUE, ignore_sign = TRUE) %>%
                                               dplyr::select(CHR, START, END)
 
-cand_regions_xp <- calc_candidate_regions(xpehh_wg, threshold = 7, negativeThreshold = -7,
+cand_regions_xp <- calc_candidate_regions(xpehh_wg, threshold = xpehh_p,
                                           window_size = 250000, overlap = 10000,
-                                          min_n_extr_mrk = 3, pval = FALSE, ignore_sign = FALSE)
+                                          min_n_extr_mrk = 3, pval = TRUE, ignore_sign = TRUE)
                                           dplyr::select(CHR, START, END) 
 
-cand_regions_rsb <-  calc_candidate_regions(rsb_wg, threshold = rsb_p,
-                                            window_size = 250000, overlap = 10000,
+write_tsv(cand_regions_xp, "XPEHH_cand_regions_cvi_gulf.tsv")                                          
+                                          
+cand_regions_rsb_gulf <-  calc_candidate_regions(rsb_wg, threshold = rsb_p,
+                                            window_size = 50000, overlap = 10000,
                                             min_n_extr_mrk = 3, pval = TRUE, ignore_sign = TRUE) %>%
                                             dplyr::select(CHR, START, END)                         
 
+write_tsv(cand_regions_rsb, "Rsb_cand_regions_cvi_gulf.tsv")     
 # cand_regions_overlap_atl <- inner_join(cand_regions_ihs_atl, cand_regions_xp) %>%
 #                             mutate(pop = "Atlantic")
 # cand_regions_overlap_gulf <- inner_join(cand_regions_ihs_gulf, cand_regions_xp) %>%
@@ -1476,7 +1776,7 @@ in_ihs_rsb_xp <- inner_join(cand_regions_ihs, cand_regions_rsb) %>% inner_join(c
 
 cand_regions_overlap_23 <- bind_rows(cand_regions_overlap_2, in_ihs_rsb_xp)
 
-# find genes in region
+## find genes in region (XPEHH) ##
 genes_list <- vector("list", length = nrow(cand_regions_xp_atl))
 for (i in 1:nrow(cand_regions_xp_atl)) {
   hits <- ann_gene_gff %>% 
@@ -1510,64 +1810,344 @@ write_tsv(gene_hits_overlap_atl_gulf, "gene_hits_overlap_atl_gulf.tsv", col_name
 write_tsv(gene_hits_atl_nona, "gene_hits_EHH_atl.tsv", col_names = FALSE)
 write_tsv(gene_hits_gulf, "gene_hits_EHH_gulf.tsv", col_names = FALSE)
 
+
+## find genes in region (Rsb) ##
+genes_list <- vector("list", length = nrow(cand_regions_rsb_atl))
+for (i in 1:nrow(cand_regions_rsb_atl)) {
+  hits <- ann_gene_gff %>% 
+    filter(chr == cand_regions_rsb_atl[i,1], start > cand_regions_rsb_atl[i,2]-1000, end < cand_regions_rsb_atl[i,3]+1000)
+  genes_list[[i]] <- hits
+}
+
+genes_list <- vector("list", length = nrow(cand_regions_rsb_gulf))
+for (i in 1:nrow(cand_regions_rsb_gulf)) {
+  hits <- ann_gene_gff %>% 
+    filter(chr == cand_regions_rsb_gulf[i,1], start > cand_regions_rsb_gulf[i,2]-1000, end < cand_regions_rsb_gulf[i,3]+1000)
+  genes_list[[i]] <- hits
+}
+# for putting all regions together
+gene_hits <- bind_rows(genes_list)
+
+# store hits and regions
+gene_hits_atl <- gene_hits
+gene_hits_gulf <- gene_hits
+
+gene_hits_atl$ann <- substr(gene_hits_atl$ann, 6, 1000)
+gene_hits_gulf$ann <- substr(gene_hits_gulf$ann, 6, 1000)
+
+gene_hits_atl_nona <- gene_hits_atl %>%
+  filter(ann != "NA")
+
+gene_hits_overlap_atl_gulf <- inner_join(gene_hits_atl, gene_hits_gulf)
+write_tsv(gene_hits_overlap_atl_gulf, "gene_hits_overlap_atl_gulf.tsv", col_names = FALSE)
+write_tsv(gene_hits_atl_nona, "gene_hits_EHH_atl.tsv", col_names = FALSE)
+write_tsv(gene_hits_gulf, "gene_hits_EHH_gulf.tsv", col_names = FALSE)
+
 # make background gene set #
-random_gene_gff <- ann_gene_gff[sample(nrow(ann_gene_gff), 5000), ]
+set.seed(8017838)
+random_gene_gff <- ann_gene_gff[sample(nrow(ann_gene_gff), 30000), ]
 random_gene_gff$ann <- substr(random_gene_gff$ann, 6, 1000)
-write_tsv(random_gene_gff, "background_gene_set5000.tsv", col_names = FALSE)
+random_gene_gff$ann <- substr(random_gene_gff$ann,1,nchar(random_gene_gff$ann)-2)
+write_tsv(random_gene_gff, "background_gene_set30000.tsv", col_names = FALSE)
 
 # make regions file for querying using bcftools
 cand_regions_xp_atlgulf <- bind_rows(cand_regions_xp_atl,cand_regions_xp_gulf)
 cand_regions_xp$region <- NULL
 write_tsv(cand_regions_xp_atlgulf, "cand_regions_xp_atlgulf.tsv", col_names = TRUE)
-# find snps overlapping between EHH and RDA
-EHH_snps <- read_tsv("cand_region_snps_xp_atlgulf.txt")
-EHH_snps <- EHH_snps %>%
-  select(CHROM,POS,ID)
-RDA_snps <- read.csv("./results_expanded_data/Chapter2/rda_cand_snps.csv")
-EHH_snps <- EHH_snps %>% mutate(snp = paste(CHROM,"_",POS, sep=""))
+
+
+########################################
+## Searching for candidate genes ##
+########################################
+
+# read in the gff
+gff <-  read_table("Ilex_Hap1.filter.gff3", col_names = FALSE, comment = "#")
+# subset and clear up the gff - add names
+colnames(gff) <- c("chr", "source", "feature", "start", "end", "score",
+                   "strand", "frame", "attribute")
+
+# select genes only
+gene_gff <- gff %>% 
+  filter(feature == "gene")
+
+# make a gene mid point variable
+gene_gff <- gene_gff %>% 
+  mutate(mid = start + (end-start)/2)
+
+## Add functional annotations from DIAMOND BLAST ##
+blast_results <- read_tsv("gene_annotations_swissprot.txt", col_names = FALSE)
+colnames(blast_results) <- c("qseqid", "sseqid", "pident", "length", "mismatch", "gapopen", "qstart", "qend", "sstart", "send", "evalue", "bitscore")
+blast_results_1 <- blast_results %>% 
+  distinct(qseqid, .keep_all = TRUE)
+blast_results_1 %>%
+  select(sseqid) %>%
+  write_tsv("ann_gis.txt")
+gene_gff <- gff %>% 
+  filter(feature == "gene") %>%
+  arrange(start, end)
+
+gene_gff <- separate_wider_delim(gene_gff, cols = attribute, delim = ";", names = c("ID", "locus"))
+gene_gff$ID <- substr(gene_gff$ID, 4, 16)
+blast_results_1$qseqid <- substr(blast_results_1$qseqid, 1, 13)
+ann_gene_gff <- gene_gff %>% 
+  mutate(ann = blast_results_1[match(gene_gff$ID,blast_results_1$qseqid),2])
+ann_gene_gff <- ann_gene_gff %>%
+  mutate(ann = paste("Name=",ann$sseqid, sep = ""))
+ann_gene_gff <- ann_gene_gff %>%
+  mutate(attribute = paste(ID,locus,ann, sep=";"))
+
+## read in RDA/EHH candidate SNPs ##
+EHH_snps_atl <- read_csv("XPEHH_cand_snps_cvi_atl_list.csv")
+EHH_snps_gulf <- read_csv("XPEHH_cand_snps_cvi_gulf_list.csv")
+RDA_snps <- read.csv("rda_cand_snps_full.csv")
+EHH_regions_atl <- read_tsv("XPEHH_cand_regions_cvi_atl.tsv")
+EHH_regions_gulf <- read_tsv("XPEHH_cand_regions_cvi_gulf.tsv")
 RDA_snps$snp <- substr(RDA_snps$snp,1,nchar(RDA_snps$snp)-2)
-RDA_coast_snps <- RDA_snps %>% filter(predictor == "COAST")
-EHH_RDA_overlap <- RDA_snps %>%
-  filter(snp %in% EHH_snps$snp)
+rsb_regions_atl <- read_tsv("Rsb_cand_regions_cvi_atl.tsv")
+rsb_regions_gulf <- read_tsv("Rsb_cand_regions_cvi_gulf.tsv")
 
-
-
-# another way
-EHH_snps <- read_tsv("EHH_cand_regions_snps.tsv")
-
-colnames(EHH_snps)[3] <- "snp"
-cand$snp <- substr(cand$snp,1,nchar(cand$snp)-2)
-
-RDA_EHH_overlap <- inner_join(EHH_snps, cand, by = "snp")
-
-# extract candidate regions around SNPs
-EHH_RDA_overlap <- separate_wider_delim(EHH_RDA_overlap, 
-                     cols = snp, delim = "_", names = c("CHROM", "POS"))
-EHH_RDA_overlap$POS <- as.numeric(EHH_RDA_overlap$POS)
-overlap_regions <- EHH_RDA_overlap %>%
-  mutate(START = POS - 12500,
-         END = POS + 12500)
-
-# find genes in region
-genes_list <- vector("list", length = nrow(overlap_regions))
-for (i in 1:nrow(overlap_regions)) {
-  chrom <- as.character(overlap_regions[i,3])
-  lower_bound <- as.numeric(overlap_regions[i,15]-1000)
-  upper_bound <- as.numeric(overlap_regions[i,16]+1000)
+# find genes in candidate regions (by regions)
+atl_regions_list <- vector("list", length = nrow(EHH_regions_atl))
+for (i in 1:nrow(EHH_regions_atl)) {
+  chrom <- as.character(EHH_regions_atl[i,1])
+  lower_bound <- as.numeric(EHH_regions_atl[i,2]-1000)
+  upper_bound <- as.numeric(EHH_regions_atl[i,3]+1000)
   hits <- ann_gene_gff %>% 
     filter(chr == chrom, start > lower_bound, end < upper_bound)
-  genes_list[[i]] <- hits
+  atl_regions_list[[i]] <- hits
+}  
+
+gulf_regions_list <- vector("list", length = nrow(EHH_regions_gulf))
+for (i in 1:nrow(EHH_regions_gulf)) {
+  chrom <- as.character(EHH_regions_gulf[i,1])
+  lower_bound <- as.numeric(EHH_regions_gulf[i,2]-1000)
+  upper_bound <- as.numeric(EHH_regions_gulf[i,3]+1000)
+  hits <- ann_gene_gff %>% 
+    filter(chr == chrom, start > lower_bound, end < upper_bound)
+  gulf_regions_list[[i]] <- hits
+}  
+
+gene_hits_regions_atl <- bind_rows(atl_regions_list)
+length(gene_hits_regions_atl$attribute[duplicated(gene_hits_regions_atl$attribute)])
+gene_hits_regions_atl <- gene_hits_regions_atl[!duplicated(gene_hits_regions_atl$attribute),]
+gene_hits_regions_atl$ann <- substr(gene_hits_regions_atl$ann, 6, 1000)
+gene_hits_regions_atl$ann <- substr(gene_hits_regions_atl$ann,1,nchar(gene_hits_regions_atl$ann)-2)
+write_tsv(gene_hits_regions_atl, "EHHatl_gene_hits_byregions.tsv")
+
+gene_hits_regions_gulf <- bind_rows(gulf_regions_list)
+length(gene_hits_regions_gulf$attribute[duplicated(gene_hits_regions_gulf$attribute)])
+gene_hits_regions_gulf <- gene_hits_regions_gulf[!duplicated(gene_hits_regions_gulf$attribute),]
+gene_hits_regions_gulf$ann <- substr(gene_hits_regions_gulf$ann, 6, 1000)
+gene_hits_regions_gulf$ann <- substr(gene_hits_regions_gulf$ann,1,nchar(gene_hits_regions_gulf$ann)-2)
+write_tsv(gene_hits_regions_gulf, "EHHgulf_gene_hits_byregions.tsv")  
+
+inner_join(gene_hits_regions_gulf,gene_hits_regions_atl)
+
+# find genes in candidate regions (Rsb) #
+atl_regions_list <- vector("list", length = nrow(rsb_regions_atl))
+for (i in 1:nrow(rsb_regions_atl)) {
+  chrom <- as.character(rsb_regions_atl[i,1])
+  lower_bound <- as.numeric(rsb_regions_atl[i,2]-1000)
+  upper_bound <- as.numeric(rsb_regions_atl[i,3]+1000)
+  hits <- ann_gene_gff %>% 
+    filter(chr == chrom, start > lower_bound, end < upper_bound)
+  atl_regions_list[[i]] <- hits
+}  
+
+gulf_regions_list <- vector("list", length = nrow(rsb_regions_gulf))
+for (i in 1:nrow(rsb_regions_gulf)) {
+  chrom <- as.character(rsb_regions_gulf[i,1])
+  lower_bound <- as.numeric(rsb_regions_gulf[i,2]-1000)
+  upper_bound <- as.numeric(rsb_regions_gulf[i,3]+1000)
+  hits <- ann_gene_gff %>% 
+    filter(chr == chrom, start > lower_bound, end < upper_bound)
+  gulf_regions_list[[i]] <- hits
+}  
+
+gene_hits_regions_atl <- bind_rows(atl_regions_list)
+length(gene_hits_regions_atl$attribute[duplicated(gene_hits_regions_atl$attribute)])
+gene_hits_regions_atl <- gene_hits_regions_atl[!duplicated(gene_hits_regions_atl$attribute),]
+gene_hits_regions_atl$ann <- substr(gene_hits_regions_atl$ann, 6, 1000)
+gene_hits_regions_atl$ann <- substr(gene_hits_regions_atl$ann,1,nchar(gene_hits_regions_atl$ann)-2)
+write_tsv(gene_hits_regions_atl, "rsbatl_gene_hits_byregions.tsv")
+
+gene_hits_regions_gulf <- bind_rows(gulf_regions_list)
+length(gene_hits_regions_gulf$attribute[duplicated(gene_hits_regions_gulf$attribute)])
+gene_hits_regions_gulf <- gene_hits_regions_gulf[!duplicated(gene_hits_regions_gulf$attribute),]
+gene_hits_regions_gulf$ann <- substr(gene_hits_regions_gulf$ann, 6, 1000)
+gene_hits_regions_gulf$ann <- substr(gene_hits_regions_gulf$ann,1,nchar(gene_hits_regions_gulf$ann)-2)
+write_tsv(gene_hits_regions_gulf, "rsbgulf_gene_hits_byregions.tsv")  
+
+# get Rsb-EHH overlap
+rsb_genes_atl <- read_tsv("rsbatl_gene_hits_byregions.tsv")
+rsb_genes_gulf <- read_tsv("rsbgulf_gene_hits_byregions.tsv")
+ehh_genes_atl <- read_excel("EHHatl_gene_hits_byregions.xlsx")
+ehh_genes_gulf <- read_excel("EHHgulf_gene_hits_byregions.xlsx")
+
+rsb_ehh_atl <- inner_join(ehh_genes_atl,rsb_genes_atl)
+rsb_ehh_gulf <- inner_join(ehh_genes_gulf,rsb_genes_gulf)
+
+# RDA-Rsb overlap
+rsb_genes_atl$ID <- substr(rsb_genes_atl$ID, 2, 1000)
+gene_hits_RDA$ID <- substr(gene_hits_RDA$ID, 2, 1000)
+rsb_rda_atl <- gene_hits_RDA %>%
+  filter(ID %in% rsb_genes_atl$ID)
+rsb_rda_gulf <- gene_hits_RDA %>%
+  filter(ID %in% rsb_genes_gulf$ID)
+
+
+rsb_rda_gulf <- inner_join(RDA_snps,rsb_genes_gulf)
+
+# get RDA-EHH overlap
+EHH_atl_RDA_overlap <- inner_join(gene_hits_RDA, gene_hits_regions_atl)
+EHH_gulf_RDA_overlap <- inner_join(gene_hits_RDA, gene_hits_regions_gulf)
+write_tsv(EHH_atl_RDA_overlap, "EHH_atl_RDA_overlap.tsv")
+write_tsv(EHH_gulf_RDA_overlap, "EHH_gulf_RDA_overlap.tsv")
+
+# get EHH/EHH overlap
+EHH_atl_gulf_overlap <- EHH_snps_gulf %>%
+  filter(ID %in% EHH_snps_atl$ID)
+
+# extract candidate regions around EHH SNPs
+EHH_atl_RDA_overlap <- separate_wider_delim(EHH_atl_RDA_overlap, 
+                     cols = snp, delim = "_", names = c("CHROM", "POS"))
+EHH_atl_RDA_overlap$POS <- as.numeric(EHH_atl_RDA_overlap$POS)
+overlap_regions_atl <- EHH_atl_RDA_overlap %>%
+  mutate(START = POS - 10000,
+         END = POS + 10000)
+
+EHH_gulf_RDA_overlap <- separate_wider_delim(EHH_gulf_RDA_overlap, 
+                                            cols = snp, delim = "_", names = c("CHROM", "POS"))
+EHH_gulf_RDA_overlap$POS <- as.numeric(EHH_gulf_RDA_overlap$POS)
+overlap_regions_gulf <- EHH_gulf_RDA_overlap %>%
+  mutate(START = POS - 10000,
+         END = POS + 10000)
+
+# find genes in region (by SNPs)
+genes_list_atl <- vector("list", length = nrow(overlap_regions_atl))
+for (i in 1:nrow(overlap_regions_atl)) {
+  chrom <- as.character(overlap_regions_atl[i,3])
+  lower_bound <- as.numeric(overlap_regions_atl[i,16]-1000)
+  upper_bound <- as.numeric(overlap_regions_atl[i,17]+1000)
+  hits <- ann_gene_gff %>% 
+    filter(chr == chrom, start > lower_bound, end < upper_bound)
+  genes_list_atl[[i]] <- hits
+}  
+
+genes_list_gulf <- vector("list", length = nrow(overlap_regions_gulf))
+for (i in 1:nrow(overlap_regions_gulf)) {
+  chrom <- as.character(overlap_regions_gulf[i,3])
+  lower_bound <- as.numeric(overlap_regions_gulf[i,16]-1000)
+  upper_bound <- as.numeric(overlap_regions_gulf[i,17]+1000)
+  hits <- ann_gene_gff %>% 
+    filter(chr == chrom, start > lower_bound, end < upper_bound)
+  genes_list_gulf[[i]] <- hits
 }  
 
 # combine lists and remove duplicates
-RDA_EHH_gene_hits <- bind_rows(genes_list)
-length(RDA_EHH_gene_hits$attribute[duplicated(RDA_EHH_gene_hits$attribute)])
-RDA_EHH_gene_hits <- RDA_EHH_gene_hits[!duplicated(RDA_EHH_gene_hits$attribute),]
+gene_hits_atl <- bind_rows(genes_list_atl)
+length(gene_hits_atl$attribute[duplicated(gene_hits_atl$attribute)])
+gene_hits_atl <- gene_hits_atl[!duplicated(gene_hits_atl$attribute),]
+gene_hits_atl$ann <- substr(gene_hits_atl$ann, 6, 1000)
+write_tsv(gene_hits_atl, "RDA_atlEHH_gene_hits.tsv")
 
-RDA_EHH_gene_hits$ann <- substr(RDA_EHH_gene_hits$ann, 6, 1000)
-write_tsv(RDA_EHH_gene_hits, "RDA_EHH_gene_hits.gff3", col_names = FALSE)  
+gene_hits_gulf <- bind_rows(genes_list_gulf)
+length(gene_hits_gulf$attribute[duplicated(gene_hits_gulf$attribute)])
+gene_hits_gulf <- gene_hits_gulf[!duplicated(gene_hits_gulf$attribute),]
+gene_hits_gulf$ann <- substr(gene_hits_gulf$ann, 6, 1000)
+write_tsv(gene_hits_gulf, "RDA_gulfEHH_gene_hits.tsv")  
+
+# annotate RDA genes
+RDA_snps_regions <- separate_wider_delim(RDA_snps, 
+                              cols = snp, delim = "_", names = c("CHROM", "POS"))
+RDA_snps_regions$POS <- as.numeric(RDA_snps_regions$POS)
+RDA_snps_regions <- RDA_snps_regions %>%
+  mutate(START = POS - 7500,
+         END = POS + 7500)
+
+genes_list_rda <- vector("list", length = nrow(RDA_snps_regions))
+for (i in 1:nrow(RDA_snps_regions)) {
+  chrom <- as.character(RDA_snps_regions[i,3])
+  lower_bound <- as.numeric(RDA_snps_regions[i,16])
+  upper_bound <- as.numeric(RDA_snps_regions[i,17])
+  hits <- ann_gene_gff %>% 
+    filter(chr == chrom, end > lower_bound, start < upper_bound)
+  genes_list_rda[[i]] <- hits
+}  
+
+# how many SNPs were found near genes? 
+which_snps <- vector("list", length = length(genes_list_rda))
+for (i in 1:length(genes_list_rda)) {
+  l <- nrow(genes_list_rda[[i]])
+  which_snps[i] <- l
+}
+which(which_snps != 0) %>%
+  length()
+
+gene_hits_RDA <- bind_rows(genes_list_rda)
+length(gene_hits_RDA$attribute[duplicated(gene_hits_RDA$attribute)])
+gene_hits_RDA <- gene_hits_RDA[!duplicated(gene_hits_RDA$attribute),]
+gene_hits_RDA$ann <- substr(gene_hits_RDA$ann, 6, 1000)
+gene_hits_RDA$ann <- substr(gene_hits_RDA$ann,1,nchar(gene_hits_RDA$ann)-2)
+gene_hits_RDA %>%
+  dplyr::select(ann) %>%
+  write_tsv("RDA_candgene_GIs.tsv")
+write_tsv(gene_hits_RDA, "RDA_candgenes.tsv")
+
+## For XP-EHH loci ##
+# extract candidate regions around SNPs
+length(EHH_snps_gulf$ID[duplicated(EHH_snps_gulf$ID)])
+EHH_snps_atl$POS <- as.numeric(EHH_snps_atl$POS)
+EHH_snps_atl_regions <- EHH_snps_atl %>%
+  mutate(START = POS - 5000,
+         END = POS + 5000)
+
+EHH_snps_gulf$POS <- as.numeric(EHH_snps_gulf$POS)
+EHH_snps_gulf_regions <- EHH_snps_gulf %>%
+  mutate(START = POS - 5000,
+         END = POS + 5000)
+
+# find genes in region
+genes_list_EHH_atl <- vector("list", length = nrow(EHH_snps_atl_regions))
+for (i in 1:nrow(EHH_snps_atl_regions)) {
+  chrom <- as.character(EHH_snps_atl_regions[i,1])
+  lower_bound <- as.numeric(EHH_snps_atl_regions[i,4]-1000)
+  upper_bound <- as.numeric(EHH_snps_atl_regions[i,5]+1000)
+  hits <- ann_gene_gff %>% 
+    filter(chr == chrom, start > lower_bound, end < upper_bound)
+  genes_list_EHH_atl[[i]] <- hits
+}  
+
+genes_list_EHH_gulf <- vector("list", length = nrow(EHH_snps_gulf_regions))
+for (i in 1:nrow(EHH_snps_gulf_regions)) {
+  chrom <- as.character(EHH_snps_gulf_regions[i,1])
+  lower_bound <- as.numeric(EHH_snps_gulf_regions[i,4]-1000)
+  upper_bound <- as.numeric(EHH_snps_gulf_regions[i,5]+1000)
+  hits <- ann_gene_gff %>% 
+    filter(chr == chrom, start > lower_bound, end < upper_bound)
+  genes_list_EHH_gulf[[i]] <- hits
+}  
 
 
+# combine lists and remove duplicates
+gene_hits_EHH_atl <- bind_rows(genes_list_EHH_atl)
+length(gene_hits_EHH_atl$attribute[duplicated(gene_hits_EHH_atl$attribute)])
+gene_hits_EHH_atl <- gene_hits_EHH_atl[!duplicated(gene_hits_EHH_atl$attribute),]
+gene_hits_EHH_atl$ann <- substr(gene_hits_EHH_atl$ann, 6, 1000)
+gene_hits_EHH_atl$ann <- substr(gene_hits_EHH_atl$ann,1,nchar(gene_hits_EHH_atl$ann)-2)
+gene_hits_EHH_atl %>%
+  dplyr::select(ann) %>%
+  write_tsv("EHH_atl_candgene_GIs.tsv")
+write_tsv(gene_hits_EHH_atl, "gene_hits_EHH_atl.tsv")
+gene_hits_EHH_gulf <- bind_rows(genes_list_EHH_gulf)
+length(gene_hits_EHH_gulf$attribute[duplicated(gene_hits_EHH_gulf$attribute)])
+gene_hits_EHH_gulf <- gene_hits_EHH_gulf[!duplicated(gene_hits_EHH_gulf$attribute),]
+gene_hits_EHH_gulf$ann <- substr(gene_hits_EHH_gulf$ann, 6, 1000)
+gene_hits_EHH_gulf$ann <- substr(gene_hits_EHH_gulf$ann,1,nchar(gene_hits_EHH_gulf$ann)-2)
+gene_hits_EHH_gulf %>%
+  dplyr::select(ann) %>%
+  write_tsv("EHH_gulf_candgene_GIs.tsv")
+write_tsv(gene_hits_EHH_gulf, "gene_hits_EHH_gulf.tsv")
 #############
 ## test whether RDA SNPs are more elevated in EHH stats than random SNPs ##
 #############
@@ -1689,18 +2269,54 @@ write_tsv(candidateGFF, gff_name, col_names = FALSE)
 install.packages("ggVennDiagram")
 library(ggVennDiagram)
 library(purrr)
-df_list <- list(cand_regions_ihs,cand_regions_rsb,cand_regions_xp)
-purrr::reduce(df_list, inner_join)
-overlap <- calculate.overlap(
-  x = list(
-    "iHS" = cand_regions_ihs, 
-    "Rsb" = cand_regions_rsb, 
-    "XP-EHH" = cand_regions_xp)
+df_list <- list(ehh_atl, rsb_atl, rda_cand)
+
+all_three <- purrr::reduce(df_list, inner_join)
+
+ehh_atl <- read_tsv("EHHatl_gene_hits_byregions.tsv")
+ehh_gulf <- read_tsv("EHHgulf_gene_hits_byregions.tsv")
+rsb_atl <- read_tsv("rsbatl_gene_hits_byregions.tsv")
+rsb_gulf <- read_tsv("rsbgulf_gene_hits_byregions.tsv")
+rda_cand <- read_tsv("RDA_gene_hits.tsv")
+
+colorGroups <- c(A = "#45B6AA", B = "#D45176", C = "#91A6CE", D = "#86AD4C")          
+# use colorRampPalette to create function that interpolates colors 
+colfunc <- colorRampPalette(colorGroups)
+# call function and create vector of 15 colors
+col <- colfunc(15)
+
+gene_list_atl <- list(
+  A = ehh_atl$ID,
+  B = rsb_atl$ID,
+  C = rda_cand$ID
 )
-names(overlap) <- c("a123", "a12", "a13", "a23", "a1", "a2", "a3")
+
+gene_list_gulf <- list(
+  A = ehh_gulf$ID,
+  B = rsb_gulf$ID,
+  C = rda_cand$ID
+)
+
+ggVennDiagram(gene_list_atl,
+              category.names = c("XP-EHH","Rsb","RDA"),
+              label = "count",
+              fill_alpha = 0.4) +
+  scale_fill_gradient(low ="#7bb0aa", high = "#7bb0aa") +
+  theme(legend.position = "none")
+
+ggVennDiagram(gene_list_gulf,
+              category.names = c("XP-EHH","Rsb","RDA"),
+              label = "count",
+              label_alpha = 0.4,
+              fill_color = col) +
+  scale_fill_gradient(low ="#cf91a2", high = "#cf91a2") +
+  theme(legend.position = "none")
+
 
 ggVennDiagram(x=list(cand_regions_ihs$START, cand_regions_rsb$START, cand_regions_xp$START),
               category.names = c("iHS","Rsb","XP-EHH"))
+
+
 
 ## get single copy orthologs from Orthofinder results
 orthologs_Ipa <- read_tsv("~/Library/CloudStorage/OneDrive-UniversityofGeorgia/yaupon/vcf/plates1-5/CAUOFW02_translation__v__Ilex_Hap1_peptides.filter.tsv"
@@ -1761,8 +2377,40 @@ mk_imputed_Idis$p_val <- as.numeric(mk_imputed_Idis$p_val)
 # vanilla mk test from degenotate
 mk <- read_tsv("./degenotate/mk.tsv")
 mk <- mk %>%
-  arrange(pval) %>%
-  mutate(top = FALSE)
+  drop_na() %>%
+  arrange(pval)
+
+# get top 0.5% of candidates by p-value
+mk_p <- quantile(mk$pval, 0.005, na.rm = TRUE)
+mk_cand <- mk %>%
+  filter(pval <= mk_p)
+
+# annotate genes
+mk_cand$transcript <- substr(mk_cand$transcript,1,nchar(mk_cand$transcript)-2)
+
+mk_cand_ann <- ann_gene_gff %>%
+  filter(ID %in% mk_cand$transcript)
+
+mk_cand <- mk_cand %>%
+  arrange(transcript)
+mk_cand_ann <- mk_cand_ann %>%
+  arrange(ID)
+mk_cand$transcript == mk_cand_ann$ID #should all be true
+
+mk_candidate_genes <- cbind(mk_cand, mk_cand_ann)
+
+mk_candidate_genes <- mk_candidate_genes %>%
+  arrange(pval)
+
+mk_candidate_genes$ann <- substr(mk_candidate_genes$ann, 6, 1000)
+mk_candidate_genes$ann <- substr(mk_candidate_genes$ann,1,nchar(mk_candidate_genes$ann)-2)
+
+dos_neg <- mk_candidate_genes %>%
+  filter(dos <= 0)
+write_csv(dos_neg, "dos_neg.csv")
+
+write_csv(mk_candidate_genes, "mk_candidate_genes.csv")
+
 mk_cand <- head(mk, 20)
 mk <- mk %>% 
   mutate(top = case_when(
@@ -1816,8 +2464,18 @@ mk_imputed_Idis_cands <- mk_imputed_Idis %>%
 # vanilla test from mkado
 mkado <- read_tsv("./mkado_results_Ipa_normal.tsv")
 
+## plotting ##
+mk_cand <- mk %>%
+  filter(pval <= mk_p)
+
+mk <- mk %>% 
+  mutate(top = case_when(
+    transcript %in% mk_cand$transcript ~ TRUE,
+    transcript %!in% mk_cand$transcript ~ FALSE)
+  )
+names(mk)[names(mk) == 'dos'] <- "DoS"
 volcano_mk <- mk %>% #create plot
-  ggplot(aes(x = dos, y = -log10(pval), label = transcript, col = top)) +
+  ggplot(aes(x = DoS, y = -log10(pval), label = transcript, col = top)) +
   #geom_vline(xintercept = c(-1, 1), col = "gray", linetype = 'dashed') +
   #geom_hline(yintercept = -log10(0.001), col = "gray", linetype = 'dashed') +
   geom_point(size = 0.5) +
@@ -1827,7 +2485,7 @@ volcano_mk <- mk %>% #create plot
   #                   labels = c("Down in roasted", "Up in roasted", "Not significant")) + # to set the labels in case we want to overwrite the categories from the dataframe (UP, DOWN, NO)
   #coord_cartesian(ylim = c(0, 20), xlim = c(-1, 1)) + # since some genes can have minuslog10padj of inf, we set these limits
   #labs(color = '', #legend_title
-  #     x = expression("alpha"), y = expression("-log"[10]*"p-value")) +
+  #     x = expression(""), y = expression("-log"[10]*"p-value")) +
   #scale_x_continuous(breaks = seq(-3, 7, 1)) + # to customise the breaks in the x axis
   #ggtitle('Chemicals in negative mode significantly affected by the roasting process') + # Plot title
   #geom_text_repel(size = 6, max.overlaps = 10, show.legend = FALSE)  # To show all labels 
@@ -1856,26 +2514,22 @@ write_tsv(mkGFF, gff_name, col_names = FALSE)
 
 write_tsv(tibble(gene_gff$ID), "gene_IDs.txt", col_names = FALSE)
 
-## Add functional annotations from DIAMOND BLAST ##
+sampl <- ann_gene_gff[sample(nrow(ann_gene_gff), 3), ]
 
-blast_results <- read_tsv("gene_annotations_swissprot.txt", col_names = FALSE)
-colnames(blast_results) <- c("qseqid", "sseqid", "pident", "length", "mismatch", "gapopen", "qstart", "qend", "sstart", "send", "evalue", "bitscore")
-blast_results_1 <- blast_results %>% 
-  distinct(qseqid, .keep_all = TRUE)
-blast_results_1 %>%
-  select(sseqid) %>%
-  write_tsv("ann_gis.txt")
-gene_gff <- gff %>% 
-  filter(feature == "gene")
-gene_gff <- gene_gff %>% 
-  arrange(start, end)
-gene_gff <- separate_wider_delim(gene_gff, cols = attribute, delim = ";", names = c("ID", "locus"))
-gene_gff$ID <- substr(gene_gff$ID, 4, 16)
-blast_results_1$qseqid <- substr(blast_results_1$qseqid, 1, 13)
-ann_gene_gff <- gene_gff %>% 
-  mutate(ann = blast_results_1[match(gene_gff$ID,blast_results_1$qseqid),2])
-ann_gene_gff <- ann_gene_gff %>%
-  mutate(ann = paste("Name=",ann$sseqid, sep = ""))
-ann_gene_gff <- ann_gene_gff %>%
-  mutate(attribute = paste(ID,locus,ann, sep=";"))
+#################################
+## Tree Visualization ##
+#################################
+BiocManager::install("ggtree")
+library(ggtree)
+
+nj_wild_mx_out <- read.tree("./Ivom_wild_mx_outgroup.newick")
+
+nj_wild <- read.tree("./results_expanded_data/Chapter1/Ivom_wild.newick")
+
+ggplot(nj_wild) + geom_tree() + theme_tree()
+
+t1 <- ggtree(nj_wild, layout="circular") %<+% wild_pops +
+  geom_tippoint(aes(color=cluster)) +
+  scale_color_manual(values=c(Arkansas = "#C77CFF", Atlantic = "#F8766D", Florida = "#7CAE00", Gulf = "#00BFC4"))
+t1
 

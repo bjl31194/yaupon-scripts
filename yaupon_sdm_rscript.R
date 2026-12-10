@@ -1,4 +1,3 @@
-setwd()
 library(raster)
 library(terra)
 library(sp)
@@ -17,7 +16,10 @@ library(PresenceAbsence)
 install.packages("DAAG")
 library(DAAG)
 library(spData)
-
+install.packages("tidyterra")
+library(tidyterra)
+install.packages("dplyr")
+library(dplyr)
 # read in occurrence data
 iv.occ <- read_csv("/Users/ben/Library/CloudStorage/OneDrive-UniversityofGeorgia/yaupon/sdm/occurrences/gbif_occ_RAW.csv")
 plot(iv.occ$x,iv.occ$y,xlab='decimalLongitude',ylab='decimalLatitude')
@@ -40,16 +42,12 @@ map <- ne_countries(
 )
 
 
-# Ensure coordinate reference systems match
-continental_us <- st_transform(continental_us, crs(bio_past_ext))
-
 ### load environmental data from worldclim
 
 # note: you need to set download=TRUE the first time you download these files
 # but you can change to download=F for any subsequent time you re-fun the script
 bio_pres <- worldclim_global(path="/Users/ben/Library/CloudStorage/OneDrive-UniversityofGeorgia/yaupon/worldclim/climate/wc2.1_2.5m", download = FALSE, var="bio", res=2.5, version="2.1")
 
-terra::plot(bio_past_ext[[1]])
 files <- list.files(path = "/Users/ben/Library/CloudStorage/OneDrive-UniversityofGeorgia/yaupon/worldclim/chelsa", pattern = 'tif',full.names = TRUE)
 bio_past <- raster::stack(files)
 
@@ -58,7 +56,7 @@ bio_past <- raster::stack(files)
 bio_pres_ext <- crop(bio_pres, study)
 bio_past_ext <- crop(bio_past, study)
 bio_past_ext <- crop(bio_past, bio_pres_ext)
-
+bio5 <- crop(bioclim[[5]], study)
 
 terra::plot(bio_past_ext)
 bio_past_ext <- na.omit(bio_past_ext)
@@ -232,7 +230,9 @@ mod2.accB <- cbind(mod2.accB[1:7], tss) # bind all metrics
 mod2.accB[c(1, 4:5, 7:8)] # examine accuracies
 auc.roc.plot(dat2, color = T)
 
-# spatial probability prediction
+#######################################
+## Spatial probability prediction ##
+#######################################
 spp.predsR <- as(bio_pres_ext, "Raster")
 modFprob.LR.1 <- predict(spp.predsR, mod1.LR, filename = "mod2.LRprob.tif", 
                          type = "response", fun = predict, 
@@ -250,6 +250,21 @@ plot(modFprob.LR.1, main = "Probability Model")
 plot(modFprobclas.R, main = "Threshold Classification")
 plot(modFprobclas.bin.R, main = "Binned Probability")
 
+spdf <- as(modFprob.LR.1, "SpatialPixelsDataFrame")
+mydf <- as.data.frame(spdf)
+colnames(mydf) <- c("value", "x", "y")
+
+ggplot() +
+  geom_sf(data = continental_us) +
+  #geom_sf(data = iv.occ$geometry, color = "olivedrab") +
+  #geom_sf(data = bg.points$geometry, color = "black") +
+  geom_tile(data = mydf, aes(x = x, y = y, fill = value), alpha = 0.5) +
+  scale_fill_viridis_c() +
+  coord_sf(
+    xlim = c(-105, -75),
+    ylim = c(20, 42)
+  ) +
+  theme_minimal()
 
 # spatial probability prediction - past
 lgm.predsR <- as(bio_past_ext, "Raster")

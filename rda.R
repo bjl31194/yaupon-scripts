@@ -39,7 +39,7 @@ library(rnaturalearthhires)
 library(maps)
 library(mapplots)
 library(Polychrome)
-
+library(envirem)
 Americas <- ne_countries(scale = 50, continent = c("North America","South America"))
 medium_scale_map <- ggplot() +
   geom_sf(data = Americas) +
@@ -360,6 +360,9 @@ CMD <- rast("~/Library/CloudStorage/OneDrive-UniversityofGeorgia/yaupon/worldcli
 sal <- terra::plot(salinity)
 plot(bioclim[[14]])
 
+# create continentality layer
+td <- rast("/Users/ben/Library/CloudStorage/OneDrive-UniversityofGeorgia/yaupon/worldclim/climate/TD.tif")
+terra::plot(td)
 # import coastline data
 coast <- ne_coastline(scale=50, returnclass = "sf")
 
@@ -405,10 +408,11 @@ dist2coast <- ggOceanMaps::dist2land(coords, shapefile=coast)
 values <- terra::extract(bioclim,points)
 values2 <- terra::extract(salinity,points)
 values3 <- terra::extract(CMD, points)
+values4 <- terra::extract(td, points)
 # add other data back in
-clim <- cbind.data.frame(site_coords,values,values2,values3,dist2coast[3])
+clim <- cbind.data.frame(data,values,values2,values3,values4,dist2coast[3])
 
-env <- clim[, -c(5,25,27)]
+env <- clim[, -c(12,32,34,36)]
 
 env$id <- as.character(env$id)
 identical(rownames(gen), env[,1]) 
@@ -474,7 +478,7 @@ variables <- paste0(words1, collapse="+")
 var_selection <- ordiR2step(RDA0, RDAfull, Pin = 0.01, R2permutations = 1000, R2scope = T)
 
 #examine correlation between predictors
-pairs.panels(env[,9:29], scale=TRUE)
+pairs.panels(env[,c(12,16,17,26,27,31,32,33,34)], scale=TRUE)
 
 ######
 ## select environmental variables for RDA and check colinearity
@@ -540,7 +544,7 @@ signif.geo
 #vif.cca(Ivom.rda)
 signif_summary <- rbind(signif.clim,signif.struct,signif.geo)
 row.names(signif_summary) <- c("Clim Only","Residual_Clim","Struct Only","Residual_Struct","Geo Only","Residual_Geo")
-write_tsv(signif_summary,"RDA_signif_summary.tsv")
+write_tsv(signif_summary,"af_RDA_signif_summary.tsv")
 
 ###
 #rdadapt stuff (unnecessary)
@@ -640,8 +644,10 @@ for (i in 1:length(cand$snp)) {
 colnames(cand)[12] <- "predictor"
 colnames(cand)[13] <- "correlation"
 
+rda_snps_atl <- read_csv("atl_rda_cand_snps.csv")
+table(rda_snps_atl$predictor)
 table(cand$predictor)
-
+terra::plot(bio_pres_ext[[14]])
 #plot SNPs 
 sel <- cand$snp
 env <- cand$predictor
