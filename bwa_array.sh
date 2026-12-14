@@ -1,5 +1,5 @@
 #!/bin/bash
-#SBATCH --job-name=bwa_ivo_array_hap1
+#SBATCH --job-name=bwa_ivo_array_hap2
 #SBATCH --partition=batch
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
@@ -11,20 +11,23 @@
 #SBATCH --output=/scratch/bjl31194/logs/%x_%j.out
 #SBATCH --error=/scratch/bjl31194/logs/%x_%j.error
 
-name=$(awk "NR==${SLURM_ARRAY_TASK_ID}" /scratch/bjl31194/yaupon/wgs/plates1-5/read_array_plates1-5.txt)
+name=$(awk "NR==${SLURM_ARRAY_TASK_ID}" /scratch/bjl31194/yaupon/wgs/plates1-5/read_array.txt)
 
 # command for making read array file:
 # ls -1 | sed 's/_L006_R.*//' | uniq > read_array.txt
 
-OUTDIR="/scratch/bjl31194/yaupon/wgs/plates1-5/align_hap1"
+OUTDIR="/scratch/bjl31194/yaupon/wgs/plates1-5/align_hap2"
 if [ ! -d $OUTDIR ]
 then
     mkdir -p $OUTDIR
 fi
 cd $OUTDIR
 
-# name of assembly file (using haplotype 1)
-assembly='/scratch/bjl31194/yaupon/references/Ilex_vomitoria_var_GA_F_4_HAP1_V1_release/Ilex_vomitoria_var_GA_F_4/sequences/Ilex_vomitoria_var_GA_F_4.HAP1.mainGenome.fasta'
+# name of assembly file (using haplotype 2)
+assembly='/scratch/bjl31194/yaupon/references/Ilex_vomitoria_var_GA_F_4_HAP2_V1_release/Ilex_vomitoria_var_GA_F_4/sequences/Ilex_vomitoria_var_GA_F_4.HAP2.mainGenome.fasta'
+
+# if using haplotype 1
+#assembly='/scratch/bjl31194/yaupon/references/Ilex_vomitoria_var_GA_F_4_HAP1_V1_release/Ilex_vomitoria_var_GA_F_4/sequences/I_vomitoria_GA_F4_HAP1.fa'
 
 # paths to reads
 R1='/scratch/bjl31194/yaupon/wgs/plates1-5/trimmed_reads/'${name}'_R1_trimmed.fastq.gz'
@@ -35,7 +38,7 @@ ml SAMtools/1.16.1-GCC-11.3.0
 ml BWA/0.7.17-GCCcore-11.3.0
 
 
-​# map reads to new indexed reference - hap1
+​# map reads to new indexed reference 
 bwa mem -t 32 $assembly $R1 $R2 | samtools view -@ 32 -O BAM | samtools sort -@ 32 -O BAM -o $name.Ivo.sorted.bam 
 
 # index bam
