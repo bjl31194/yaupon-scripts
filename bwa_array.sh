@@ -38,7 +38,7 @@ ml SAMtools/1.16.1-GCC-11.3.0
 ml BWA/0.7.17-GCCcore-11.3.0
 
 
-​# map reads to new indexed reference 
+# map reads to new indexed reference 
 bwa mem -t 32 $assembly $R1 $R2 | samtools view -@ 32 -O BAM | samtools sort -@ 32 -O BAM -o $name.Ivo.sorted.bam 
 
 # index bam
