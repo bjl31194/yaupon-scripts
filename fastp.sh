@@ -4,7 +4,7 @@
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=8
-#SBATCH --mem=40gb
+#SBATCH --mem=16gb
 #SBATCH --time=24:00:00
 #SBATCH --array=1-480
 #SBATCH --mail-type=END,FAIL

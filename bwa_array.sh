@@ -3,8 +3,8 @@
 #SBATCH --partition=batch
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
-#SBATCH --cpus-per-task=32
-#SBATCH --mem=64gb
+#SBATCH --cpus-per-task=16
+#SBATCH --mem=40gb
 #SBATCH --time=7-00:00:00
 #SBATCH --array=1-480
 #SBATCH --mail-type=END,FAIL
@@ -36,7 +36,6 @@ R2='/scratch/bjl31194/yaupon/wgs/plates1-5/trimmed_reads/'${name}'_R2_trimmed.fa
 # load samtools and bwa
 ml SAMtools/1.16.1-GCC-11.3.0
 ml BWA/0.7.17-GCCcore-11.3.0
-
 
 # map reads to new indexed reference 
 bwa mem -t 32 $assembly $R1 $R2 | samtools view -@ 32 -O BAM | samtools sort -@ 32 -O BAM -o $name.Ivo.sorted.bam 
