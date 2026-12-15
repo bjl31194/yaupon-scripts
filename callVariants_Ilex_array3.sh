@@ -29,10 +29,10 @@ REGION=$(awk "NR==${SLURM_ARRAY_TASK_ID}" /scratch/bjl31194/yaupon/references/Il
 # REGION=$(awk "NR==${SLURM_ARRAY_TASK_ID}" /scratch/bjl31194/yaupon/references/draft/filemap.txt) # for contig assembly
 
 ## commands for making bam list
-# for entry in /scratch/bjl31194/yaupon/wgs/plates1-5/align_hap1/*.bam
-# do
-#   echo "$entry" >> bamlist.txt
-# done
+#for entry in /scratch/bjl31194/yaupon/wgs/plates1-5/align_hap2/*.bam
+#do
+#echo "$entry" >> bamlist.txt
+#done
 
 OUTDIR="/scratch/bjl31194/yaupon/wgs/plates1-5/vcfnew"
 if [ ! -d $OUTDIR ]
