@@ -1,11 +1,11 @@
 #!/bin/bash
-#SBATCH --job-name=queryVCF
+#SBATCH --job-name=test_filter_allsitesVCF
 #SBATCH --partition=batch
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=1
-#SBATCH --mem=8gb
-#SBATCH --time=1-00:00:00
+#SBATCH --mem=20gb
+#SBATCH --time=3-00:00:00
 #SBATCH --mail-type=END,FAIL
 #SBATCH --output=/scratch/bjl31194/logs/%x_%j.out
 #SBATCH --error=/scratch/bjl31194/logs/%x_%j.error
@@ -31,11 +31,53 @@ MAX_DEPTH=60 # went with mean depth x 2 + a little extra judging from where most
 # load modules
 ml VCFtools/0.1.16-GCC-13.3.0
 ml BCFtools/1.21-GCC-13.3.0
-ml vcflib/1.0.9-gfbf-2024a-R-4.4.2
-ml GATK/4.6.0.0-GCCcore-13.2.0-Java-17
+#ml vcflib/1.0.9-gfbf-2024a-R-4.4.2
+#ml GATK/4.6.0.0-GCCcore-13.2.0-Java-17
 
 # move to the vcf directory
 cd $DATADIR
+
+# check length of VCF
+bcftools index Ilex_plates1-5_1.vcf.gz
+bcftools index -n Ilex_plates1-5_1.vcf.gz
+
+##############################################
+## Allsites VCF filtering using vcftools ##
+##############################################
+
+# create a filtered VCF containing only invariant sites
+vcftools --gzvcf Ilex_plates1-5_1.vcf.gz \
+--max-maf 0 \
+--remove-indels \
+--max-missing 0.50 \
+--min-meanDP 7 \
+--max-meanDP 60 \
+--minQ 30 \
+--recode --stdout | bgzip -c > Ilex_plates1-5_1_invariant.vcf.gz
+
+# create a filtered VCF containing only variant sites (with MAF filter)
+vcftools --gzvcf Ilex_plates1-5_1.vcf.gz \
+--mac 1 \
+--remove-indels \
+--max-missing 0.50 \
+--min-meanDP 7 \
+--max-meanDP 60 \
+--minQ 30 \
+--maf 0.01 \
+--recode --stdout | bgzip -c > Ilex_plates1-5_1_variant.vcf.gz
+
+# index both vcfs using tabix
+bcftools index -t Ilex_plates1-5_1_invariant.vcf.gz
+bcftools index -t Ilex_plates1-5_1_variant.vcf.gz
+
+# combine the two VCFs using bcftools concat
+bcftools concat \
+--allow-overlaps \
+Ilex_plates1-5_1_variant.vcf.gz Ilex_plates1-5_1_invariant.vcf.gz \
+-Oz -o Ilex_plates1-5_filtered_1.vcf.gz
+
+# count variants in filtered file
+bcftools index -n Ilex_plates1-5_filtered_1.vcf.gz 
 
 #######################
 ## using bcftools ##
@@ -129,8 +171,8 @@ cd $DATADIR
 
 #bcftools view Ivom_wild_filter.vcf -Oz -o Ivom_wild_filter.vcf.gz
 # bcftools index -t --threads 4 Ivom_wild_filter.vcf.gz
-bcftools view Ivom_wild_filter.vcf.gz -R XPEHH_cand_regions_cvi_atl_query.txt \
--Ov -o XPEHH_cand_snps_cvi_atl.vcf
+# bcftools view Ivom_wild_filter.vcf.gz -R XPEHH_cand_regions_cvi_atl_query.txt \
+# -Ov -o XPEHH_cand_snps_cvi_atl.vcf
 
-bcftools view Ivom_wild_filter.vcf.gz -R XPEHH_cand_regions_cvi_gulf_query.txt \
--Ov -o XPEHH_cand_snps_cvi_gulf.vcf
+# bcftools view Ivom_wild_filter.vcf.gz -R XPEHH_cand_regions_cvi_gulf_query.txt \
+# -Ov -o XPEHH_cand_snps_cvi_gulf.vcf
