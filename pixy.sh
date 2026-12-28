@@ -50,7 +50,7 @@ cd $DATADIR
 # create the popfile (tab delimited file with individuals on first col and pop names on second)
 
 ## index VCF if needed
-bcftools index Ilex_names_filtered_1.vcf.gz
+#bcftools index Ilex_names_filtered_1.vcf.gz
 
 ## run pixy
 pixy --stats pi fst dxy watterson_theta tajima_d \
@@ -58,3 +58,4 @@ pixy --stats pi fst dxy watterson_theta tajima_d \
 --populations pixy_popfile.txt \
 --window_size 5000 \
 --n_cores 8 \
+--output_folder /scratch/bjl31194/yaupon/wgs/plates1-5/vcfnew/pixy
