@@ -1,26 +1,25 @@
 #!/bin/bash
-#SBATCH --job-name=test_filter_allsitesVCF
+#SBATCH --job-name=filter_allsitesVCF_array
 #SBATCH --partition=batch
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=1
 #SBATCH --mem=20gb
 #SBATCH --time=3-00:00:00
+#SBATCH --array=1-20
 #SBATCH --mail-type=END,FAIL
 #SBATCH --output=/scratch/bjl31194/logs/%x_%j.out
 #SBATCH --error=/scratch/bjl31194/logs/%x_%j.error
 
-# name=$(awk "NR==${SLURM_ARRAY_TASK_ID}" /scratch/bjl31194/yaupon/wgs/plate1/read_array.txt)
-
-# command for making read array file:
-# ls -1 | sed 's/_L006_R.*//' | uniq > read_array.txt
+REGION=$(awk "NR==${SLURM_ARRAY_TASK_ID}" /scratch/bjl31194/yaupon/wgs/plates1-5/vcfnew/chrom_array.txt)
 
 # set parameters
 DATADIR="/scratch/bjl31194/yaupon/wgs/plates1-5/vcfnew"
 
-VCF_IN="/scratch/bjl31194/yaupon/wgs/plates1-5/vcfnew/Ilex1-5_names.vcf.gz"
-VCF_OUT="/scratch/bjl31194/yaupon/wgs/plates1-5/vcfnew/Ilex1-5_noMAF.vcf.gz"
-
+VCF_IN="/scratch/bjl31194/yaupon/wgs/plates1-5/vcfnew/Ilex_plates1-5_${REGION}.vcf.gz"
+VCF_OUT="/scratch/bjl31194/yaupon/wgs/plates1-5/vcfnew/Ilex_plates1-5_filtered_${REGION}.vcf.gz"
+VCF_VAR="/scratch/bjl31194/yaupon/wgs/plates1-5/vcfnew/Ilex_plates1-5_${REGION}_variant.vcf.gz"
+VCF_INV="/scratch/bjl31194/yaupon/wgs/plates1-5/vcfnew/Ilex_plates1-5_${REGION}_invariant.vcf.gz"
 # set filters
 MAF=0.01 # mean was 0.03, median 0.005
 MISS=0.9 # mean was 0.96 (only missing 4%)
@@ -38,25 +37,25 @@ ml BCFtools/1.21-GCC-13.3.0
 cd $DATADIR
 
 # check length of VCF
-bcftools index Ilex_plates1-5_1.vcf.gz
-bcftools index -n Ilex_plates1-5_1.vcf.gz
+bcftools index -t $VCF_IN
+bcftools index -n $VCF_IN
 
 ##############################################
 ## Allsites VCF filtering using vcftools ##
 ##############################################
 
 # create a filtered VCF containing only invariant sites
-vcftools --gzvcf Ilex_plates1-5_1.vcf.gz \
+vcftools --gzvcf $VCF_IN \
 --max-maf 0 \
 --remove-indels \
 --max-missing 0.50 \
 --min-meanDP 7 \
 --max-meanDP 60 \
 --minQ 30 \
---recode --stdout | bgzip -c > Ilex_plates1-5_1_invariant.vcf.gz
+--recode --stdout | bgzip -c > $VCF_INV
 
 # create a filtered VCF containing only variant sites (with MAF filter)
-vcftools --gzvcf Ilex_plates1-5_1.vcf.gz \
+vcftools --gzvcf $VCF_IN \
 --mac 1 \
 --remove-indels \
 --max-missing 0.50 \
@@ -64,20 +63,24 @@ vcftools --gzvcf Ilex_plates1-5_1.vcf.gz \
 --max-meanDP 60 \
 --minQ 30 \
 --maf 0.01 \
---recode --stdout | bgzip -c > Ilex_plates1-5_1_variant.vcf.gz
+--recode --stdout | bgzip -c > $VCF_VAR
 
 # index both vcfs using tabix
-bcftools index -t Ilex_plates1-5_1_invariant.vcf.gz
-bcftools index -t Ilex_plates1-5_1_variant.vcf.gz
+bcftools index -t $VCF_INV
+bcftools index -t $VCF_VAR
 
 # combine the two VCFs using bcftools concat
 bcftools concat \
 --allow-overlaps \
-Ilex_plates1-5_1_variant.vcf.gz Ilex_plates1-5_1_invariant.vcf.gz \
--Oz -o Ilex_plates1-5_filtered_1.vcf.gz
+${VCF_VAR} ${VCF_INV} \
+-Oz -o ${VCF_OUT}
 
 # count variants in filtered file
-bcftools index -n Ilex_plates1-5_filtered_1.vcf.gz 
+bcftools index -t $VCF_OUT 
+bcftools index -n $VCF_OUT >> var_counts.txt
+sed -i "$REGION s/$/ chr_$REGION/" var_counts.txt
+
+# chr1: started with 49,001,696 variants before filtering, ended with 7,590,133
 
 #######################
 ## using bcftools ##
