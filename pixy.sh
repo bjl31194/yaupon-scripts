@@ -35,6 +35,7 @@ fi
 
 # load modules
 ml pixy/2.0.0.beta13
+ml tabix/0.2.6-GCCcore-13.3.0
 #ml PLINK/2.0.0-a.6.20-gfbf-2024a
 #ml ADMIXTURE/1.3.0
 #ml Beagle/5.4.22Jul22.46e-Java-11
