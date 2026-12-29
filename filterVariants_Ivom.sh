@@ -1,11 +1,11 @@
 #!/bin/bash
-#SBATCH --job-name=filter_allsitesVCF_array
+#SBATCH --job-name=sortVCFs
 #SBATCH --partition=batch
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=1
 #SBATCH --mem=20gb
-#SBATCH --time=3-00:00:00
+#SBATCH --time=1-00:00:00
 #SBATCH --array=1-20
 #SBATCH --mail-type=END,FAIL
 #SBATCH --output=/scratch/bjl31194/logs/%x_%j.out
@@ -37,50 +37,54 @@ ml BCFtools/1.21-GCC-13.3.0
 cd $DATADIR
 
 # check length of VCF
-bcftools index -t $VCF_IN
-bcftools index -n $VCF_IN
+# bcftools index -t $VCF_IN
+# bcftools index -n $VCF_IN
 
 ##############################################
 ## Allsites VCF filtering using vcftools ##
 ##############################################
 
 # create a filtered VCF containing only invariant sites
-vcftools --gzvcf $VCF_IN \
---max-maf 0 \
---remove-indels \
---max-missing 0.50 \
---min-meanDP 7 \
---max-meanDP 60 \
---minQ 30 \
---recode --stdout | bgzip -c > $VCF_INV
+# vcftools --gzvcf $VCF_IN \
+# --max-maf 0 \
+# --remove-indels \
+# --max-missing 0.50 \
+# --min-meanDP 7 \
+# --max-meanDP 60 \
+# --minQ 30 \
+# --recode --stdout | bgzip -c > $VCF_INV
 
 # create a filtered VCF containing only variant sites (with MAF filter)
-vcftools --gzvcf $VCF_IN \
---mac 1 \
---remove-indels \
---max-missing 0.50 \
---min-meanDP 7 \
---max-meanDP 60 \
---minQ 30 \
---maf 0.01 \
---recode --stdout | bgzip -c > $VCF_VAR
+# vcftools --gzvcf $VCF_IN \
+# --mac 1 \
+# --remove-indels \
+# --max-missing 0.50 \
+# --min-meanDP 7 \
+# --max-meanDP 60 \
+# --minQ 30 \
+# --maf 0.01 \
+# --recode --stdout | bgzip -c > $VCF_VAR
 
 # index both vcfs using tabix
-bcftools index -t $VCF_INV
-bcftools index -t $VCF_VAR
+# bcftools index -t $VCF_INV
+# bcftools index -t $VCF_VAR
 
 # combine the two VCFs using bcftools concat
-bcftools concat \
---allow-overlaps \
-${VCF_VAR} ${VCF_INV} \
--Oz -o ${VCF_OUT}
+# bcftools concat \
+# --allow-overlaps \
+# ${VCF_VAR} ${VCF_INV} \
+# -Oz -o ${VCF_OUT}
 
-# count variants in filtered file
-bcftools index -t $VCF_OUT 
-bcftools index -n $VCF_OUT >> var_counts.txt
-sed -i "$REGION s/$/ chr_$REGION/" var_counts.txt
+# count variants in filtered file (doesn't work, needs tweaking)
+# bcftools index -t $VCF_OUT 
+# bcftools index -n $VCF_OUT >> var_counts.txt
+# sed -i "$REGION s/$/ chr_$REGION/" var_counts.txt
 
 # chr1: started with 49,001,696 variants before filtering, ended with 7,590,133
+
+## sort chrom VCFs for concatenation
+
+bcftools sort /scratch/bjl31194/yaupon/wgs/plates1-5/vcfnew/Ilex_plates1-5_filtered_${REGION}.vcf.gz -Ou -o /scratch/bjl31194/yaupon/wgs/plates1-5/vcfnew/Ilex_plates1-5_filtered_sorted_${REGION}.bcf
 
 #######################
 ## using bcftools ##
