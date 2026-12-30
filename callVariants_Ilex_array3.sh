@@ -1,12 +1,12 @@
 #!/bin/bash
-#SBATCH --job-name=callVariants_by_chrom
+#SBATCH --job-name=callVariants_just20
 #SBATCH --partition=batch
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=8
-#SBATCH --mem=64gb
+#SBATCH --mem=32gb
 #SBATCH --time=7-00:00:00
-#SBATCH --array=1-20
+
 #SBATCH --mail-type=END,FAIL,ARRAY_TASKS
 #SBATCH --output=/scratch/bjl31194/logs/%x_%j.out
 #SBATCH --error=/scratch/bjl31194/logs/%x_%j.error
@@ -52,8 +52,9 @@ ml BCFtools/1.18-GCC-12.3.0
 ml SAMtools/1.16.1-GCC-11.3.0
 
 # index reference
-samtools faidx $assembly
+#samtools faidx $assembly
 
 # generate genotype likelihoods and call SNPs (no indels = -I option)
-bcftools mpileup -d 200 -I -a AD,DP,SP,INFO/AD -Ou -f $assembly -b $DATADIR/bamlist.txt -r $REGION | bcftools call --threads 8 -m -Oz -f GQ -o $OUTDIR/Ilex_plates1-5_${SLURM_ARRAY_TASK_ID}.vcf.gz
+#bcftools mpileup -d 200 -I -a AD,DP,SP,INFO/AD -Ou -f $assembly -b $DATADIR/bamlist.txt -r $REGION | bcftools call --threads 8 -m -Oz -f GQ -o $OUTDIR/Ilex_plates1-5_${SLURM_ARRAY_TASK_ID}.vcf.gz
 
+bcftools mpileup -d 200 -I -a AD,DP,SP,INFO/AD -Ou -f $assembly -b $DATADIR/bamlist.txt -r Chr20 | bcftools call --threads 8 -m -Oz -f GQ -o $OUTDIR/Ilex_plates1-5_20.vcf.gz
